@@ -30,10 +30,12 @@ class MainView extends WatchUi.View {
         text(dc, w / 2, h * 0.28, Graphics.FONT_NUMBER_THAI_HOT, d != null ? (d[:power] as Number).toString() : "--", 0xF5A524);
         text(dc, w * 0.80, h * 0.36, Graphics.FONT_XTINY, "W", Graphics.COLOR_LT_GRAY);
 
-        value(dc, w * 0.30, h * 0.50, Graphics.FONT_NUMBER_MEDIUM, d != null ? (d[:rpm] as Number).toString() : "--", "rpm", 0x38BDF8);
-        value(dc, w * 0.70, h * 0.50, Graphics.FONT_NUMBER_MEDIUM, hr != null ? hr.toString() : "--", "bpm", 0xF2506E);
-        value(dc, w * 0.30, h * 0.71, Graphics.FONT_NUMBER_MILD, formatTime(timer), "time", Graphics.COLOR_WHITE);
-        value(dc, w * 0.70, h * 0.71, Graphics.FONT_NUMBER_MILD, d != null ? (d[:speed] as Float).format("%.1f") : "--", "km/h", Graphics.COLOR_WHITE);
+        // Rows spaced from a photo of the fenix 8 51 mm: the cadence/heart-rate labels touched
+        // the time and speed digits below them in 0.1.4.
+        value(dc, w * 0.30, h * 0.48, Graphics.FONT_NUMBER_MEDIUM, d != null ? (d[:rpm] as Number).toString() : "--", "rpm", 0x38BDF8, 0.29);
+        value(dc, w * 0.70, h * 0.48, Graphics.FONT_NUMBER_MEDIUM, hr != null ? hr.toString() : "--", "bpm", 0xF2506E, 0.29);
+        value(dc, w * 0.30, h * 0.72, Graphics.FONT_NUMBER_MILD, formatTime(timer), "time", Graphics.COLOR_WHITE, 0.36);
+        value(dc, w * 0.70, h * 0.72, Graphics.FONT_NUMBER_MILD, d != null ? (d[:speed] as Float).format("%.1f") : "--", "km/h", Graphics.COLOR_WHITE, 0.36);
 
         // Bottom line: the distance while values come in, else the connection state.
         var km = d != null ? a.recorder.distanceKm(d) : null;
@@ -45,11 +47,11 @@ class MainView extends WatchUi.View {
     }
 
     // A value in a number font with its label underneath.
-    // Number fonts carry empty space above and below the digits, so the label sits at about a
-    // third of the font height below the middle.
-    private function value(dc as Graphics.Dc, x as Numeric, y as Numeric, font as Graphics.FontType, s as String, label as String, color as Number) as Void {
+    // Number fonts carry empty space above and below the digits, more in the bigger ones, so
+    // the label sits labelAt font heights below the middle (just under the digits).
+    private function value(dc as Graphics.Dc, x as Numeric, y as Numeric, font as Graphics.FontType, s as String, label as String, color as Number, labelAt as Float) as Void {
         text(dc, x, y, font, s, color);
-        text(dc, x, y + dc.getFontHeight(font) * 0.36, Graphics.FONT_XTINY, label, Graphics.COLOR_LT_GRAY);
+        text(dc, x, y + dc.getFontHeight(font) * labelAt, Graphics.FONT_XTINY, label, Graphics.COLOR_LT_GRAY);
     }
 
     private function text(dc as Graphics.Dc, x as Numeric, y as Numeric, font as Graphics.FontType, s as String, color as Number) as Void {
