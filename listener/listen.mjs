@@ -4,9 +4,13 @@
 // it sends the rest to the dev server's voice commands (POST /api/ask, server/assistant.mjs)
 // and speaks the answer with `say`. While it speaks, it doesn't listen.
 //
-//   npm run listen -- [--mic "Jabra"] [--wake Stride] [--locale de-DE] [--voice Anna]
+//   npm run listen -- [--mic AirPods|"Jabra"|default] [--wake Stride] [--locale de-DE] [--voice Anna]
 //   npm run listen -- --list-mics
 //   npm run listen:stop
+//
+// The microphone is the AirPods by default (the first input whose name contains "AirPods");
+// --mic default takes the system default input. When the microphone goes away (Bluetooth,
+// the case), the listener waits and picks it up again when it is back.
 //
 // Starts only when Jan starts it (never at login). Ctrl+C or listen:stop ends it.
 
@@ -31,7 +35,7 @@ const ECHO_GAP_MS = 400; // after speaking, before listening again
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    mic: { type: 'string', default: process.env.STRIDECAST_MIC },
+    mic: { type: 'string', default: process.env.STRIDECAST_MIC ?? 'AirPods' },
     wake: { type: 'string', default: process.env.STRIDECAST_WAKE ?? 'Stride' },
     locale: { type: 'string', default: process.env.STRIDECAST_LOCALE ?? 'de-DE' },
     voice: { type: 'string', default: process.env.STRIDECAST_VOICE_NAME ?? 'Anna' },
@@ -75,7 +79,7 @@ if (options['list-mics']) {
 }
 
 const words = wakeWords(options.wake, [...WAKE_ALIASES, ...(process.env.STRIDECAST_WAKE_ALIASES ?? '').split(',')]);
-const args = ['--locale', options.locale, ...(options.mic ? ['--mic', options.mic] : [])];
+const args = ['--locale', options.locale, ...(options.mic && options.mic !== 'default' ? ['--mic', options.mic] : [])];
 const recognizer = spawn(BINARY, args, { stdio: ['pipe', 'pipe', 'inherit'] });
 writeFileSync(PID_FILE, String(process.pid));
 
@@ -131,8 +135,8 @@ createInterface({ input: recognizer.stdout }).on('line', (line) => {
   }
   if (message.ready) {
     console.log(`listening on "${message.ready}" for "${options.wake} …" (${options.locale}); Ctrl+C or npm run listen:stop ends it`);
-    if (/airpods/i.test(message.ready)) console.log('note: the AirPods microphone switches them to the headset profile; music in them sounds poor. Use --mic "Jabra" or --mic "TONOR".');
-  } else if (message.error) console.error(`listener: ${message.error}`);
+  } else if (message.waiting) console.log(`waiting for the microphone: ${message.waiting}`);
+  else if (message.error) console.error(`listener: ${message.error}`);
   else if (message.text) heard(message.text);
 });
 

@@ -3,13 +3,14 @@
 // server. Listens on one microphone and prints one JSON line per utterance, after a short
 // pause:
 //
-//   {"ready": "<microphone>"}   once listening
+//   {"ready": "<microphone>"}   listening (again, after the microphone came back)
+//   {"waiting": "<microphone>"} the microphone is not connected; listens once it is
 //   {"text": "<utterance>"}     after each pause in speech
-//   {"error": "<message>"}      fatal (then exits) or a hiccup (keeps listening)
+//   {"error": "<message>"}      fatal (then exits) or a hiccup (tries again)
 //
 // Reads "pause" and "resume" lines on stdin (while the Mac speaks a reply).
 //
-//   listen [--mic <part of name>] [--locale de-DE] [--pause <seconds>]
+//   listen [--mic <part of name>] [--locale de-DE] [--pause <seconds>]   (no --mic: the system default input)
 //   listen --list-mics
 
 import AVFoundation
@@ -68,9 +69,8 @@ func defaultInputId() -> AudioDeviceID {
   return id
 }
 
-let devices = inputDevices()
 if CommandLine.arguments.contains("--list-mics") {
-  for (_, name) in devices { print(name) }
+  for (_, name) in inputDevices() { print(name) }
   exit(0)
 }
 
@@ -81,20 +81,13 @@ guard recognizer.supportsOnDeviceRecognition else {
   fail("on-device speech recognition for \(localeId) is not available on this Mac (System Settings > Keyboard > Dictation, add the language)")
 }
 
-let engine = AVAudioEngine()
-var micName: String
-if let wanted = option("--mic") {
-  guard let (id, name) = devices.first(where: { $0.1.localizedCaseInsensitiveContains(wanted) }) else {
-    fail("no microphone matches \"\(wanted)\"; known: \(devices.map { $0.1 }.joined(separator: ", "))")
-  }
-  var device = id
-  guard let unit = engine.inputNode.audioUnit,
-        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
-  else { fail("cannot use the microphone \(name)") }
-  micName = name
-} else {
+// The microphone: the first whose name contains --mic, else the system default input.
+let wantedMic = option("--mic")
+func currentMic() -> (AudioDeviceID, String)? {
+  let devices = inputDevices()
+  if let wantedMic { return devices.first { $0.1.localizedCaseInsensitiveContains(wantedMic) } }
   let id = defaultInputId()
-  micName = devices.first { $0.0 == id }?.1 ?? "system default"
+  return devices.first { $0.0 == id }
 }
 
 // The current recognition. Touched on the main queue, except request, which the audio tap
@@ -148,20 +141,87 @@ func finishUtterance() {
   let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
   stopRecognition()
   if !text.isEmpty { emit("text", text) }
+  if !paused, engine != nil { startRecognition() }
+}
+
+// The audio, rebuilt whenever the microphone goes away, comes back or changes its format
+// (AirPods: Bluetooth drops, the case, the switch to the headset profile).
+var engine: AVAudioEngine?
+var engineDevice: AudioDeviceID?
+var waiting = false
+var restartPending = false
+
+func stopAudio() {
+  guard let old = engine else { return }
+  NotificationCenter.default.removeObserver(old)
+  old.inputNode.removeTap(onBus: 0)
+  old.stop()
+  engine = nil
+  engineDevice = nil
+}
+
+func scheduleRestart(after seconds: Double = 1.5) {
+  guard !restartPending else { return }
+  restartPending = true
+  DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+    restartPending = false
+    startAudio()
+  }
+}
+
+func startAudio() {
+  stopAudio()
+  stopRecognition() // the next words go to a new request, in the new format
+  guard let (id, name) = currentMic() else {
+    if !waiting {
+      waiting = true
+      emit("waiting", "\(wantedMic ?? "a microphone") (connected: \(inputDevices().map { $0.1 }.joined(separator: ", ")))")
+    }
+    return // a device change starts it again
+  }
+  let next = AVAudioEngine()
+  var device = id
+  if wantedMic != nil {
+    guard let unit = next.inputNode.audioUnit,
+          AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
+    else { emit("error", "cannot use the microphone \(name), trying again"); return scheduleRestart(after: 3) }
+  }
+  let format = next.inputNode.outputFormat(forBus: 0)
+  guard format.sampleRate > 0 else { emit("error", "the microphone \(name) delivers no audio yet, trying again"); return scheduleRestart(after: 3) }
+  next.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    lock.withLock { request?.append(buffer) }
+  }
+  next.prepare()
+  do { try next.start() } catch {
+    next.inputNode.removeTap(onBus: 0)
+    emit("error", "cannot start the microphone \(name) (\(error.localizedDescription)), trying again")
+    return scheduleRestart(after: 3)
+  }
+  engine = next
+  engineDevice = id
+  waiting = false
+  // The engine stops by itself when the device's configuration changes.
+  NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: next, queue: .main) { _ in
+    if engine === next, !next.isRunning { scheduleRestart() }
+  }
   if !paused { startRecognition() }
+  emit("ready", name)
+}
+
+// Devices come and go (and the default input changes): restart when the microphone in use
+// is gone or another one is now the right one.
+func watchDevices() {
+  for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+    var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { _, _ in
+      if currentMic()?.0 != engineDevice { scheduleRestart() }
+    }
+  }
 }
 
 func run() {
-  let input = engine.inputNode
-  let format = input.outputFormat(forBus: 0)
-  guard format.sampleRate > 0 else { fail("the microphone \(micName) delivers no audio") }
-  input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-    lock.withLock { request?.append(buffer) }
-  }
-  engine.prepare()
-  do { try engine.start() } catch { fail("cannot start the microphone \(micName): \(error.localizedDescription)") }
-  startRecognition()
-  emit("ready", micName)
+  watchDevices()
+  startAudio()
 
   // A pause in speech ends the utterance.
   Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
@@ -178,7 +238,7 @@ func run() {
         case "resume":
           if paused {
             paused = false
-            startRecognition()
+            if engine != nil { startRecognition() }
           }
         default: break
         }

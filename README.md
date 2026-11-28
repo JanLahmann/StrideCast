@@ -116,11 +116,15 @@ Always listening, for commands that start with the wake word, e.g. "Stride, näc
 
 ```sh
 npm run listen -- --list-mics             # the microphones
-npm run listen -- --mic "Jabra Speak 710" # start (Ctrl+C ends it)
+npm run listen                            # start, microphone: the AirPods (Ctrl+C ends it)
+npm run listen -- --mic "Jabra"           # another microphone (a part of its name; "default": the system input)
 npm run listen:stop                       # end it from another terminal
 ```
 
-- **Recommended setup: music in the AirPods, microphone on the Mac** (Jabra Speak 710 or TONOR TC30). As soon as the AirPods' microphone is in use, macOS switches them to the headset profile (HFP) and music in them sounds poor. So start the listener with `--mic "Jabra"` or `--mic "TONOR"` (a part of the name is enough; `STRIDECAST_MIC` sets it too), and send the music to the AirPods with "Musik auf die AirPods" (audio_output). Without `--mic` it uses the system default input, and warns when that is the AirPods.
+- **Setup: microphone in the AirPods, music on the TV.** The listener uses the AirPods Pro's microphone by default (the first input whose name contains "AirPods"; `--mic` or `STRIDECAST_MIC` picks another, e.g. "Jabra" or "TONOR"). The spoken replies go to the Mac's sound output, i.e. the AirPods while they are connected. The music plays on the TV: "Ton auf den Fernseher" (audio_output, SyncMaster over HDMI).
+- While their microphone is in use, macOS switches the AirPods to the headset profile (HFP): their sound gets poor, so music in the AirPods is not recommended while the listener runs ("Musik auf die AirPods" works, but sounds like a phone call). With music in the AirPods, use a Mac microphone (`--mic "Jabra"`) instead.
+- AirPods that disconnect (Bluetooth drop, back in the case) and come back: the listener says "waiting for the microphone" and listens again on its own once they are back, no restart needed.
+- macOS may pause the playing video when the AirPods leave the ears (automatic ear detection) or switch to the iPhone. So the iPhone doesn't take them over: on the Mac, System Settings > (the AirPods) > "Connect to This Mac": "When Last Connected to This Mac". Turn off "Automatic Ear Detection" there if the pauses get in the way.
 - Speech recognition is Apple's, on this Mac only (`requiresOnDeviceRecognition`), German by default (`--locale en-US` for English; German recognition understands most English commands). Nothing is downloaded and nothing goes to a server.
 - `listener/listen.swift` is a small command-line tool, built with `swiftc` on the first start (Xcode command line tools) into `listener/.build/`. `listener/listen.mjs` finds the wake word and talks to the dev server.
 - The wake word is "Stride" (`--wake` or `STRIDECAST_WAKE` changes it); near misses such as "Streit", "Straight" or "Strайд" count too, more in `STRIDECAST_WAKE_ALIASES` (comma-separated). `--voice` picks another German voice.
