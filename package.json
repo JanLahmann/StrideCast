@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "node server/dev.mjs",
     "test": "node --test",
-    "dev:pi": "STRIDECAST_SOURCE=http://StrideCast-Pi2w.local:3000 node server/dev.mjs"
+    "dev:pi": "STRIDECAST_SOURCE=http://StrideCast-Pi2w.local:3000 node server/dev.mjs",
+    "listen": "node listener/listen.mjs",
+    "listen:stop": "node listener/listen.mjs stop"
   }
 }

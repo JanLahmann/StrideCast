@@ -26,7 +26,8 @@ const LMSTUDIO = (process.env.LMSTUDIO_URL ?? 'http://127.0.0.1:1234').replace(/
 const MODEL = process.env.STRIDECAST_MODEL ?? 'gemma';
 const TOKEN_FILE = join(homedir(), '.config', 'lmstudio', 'token');
 
-// Tools whose result is the answer to a question; everything else is a command.
+// Tools whose result is the answer to a question (as is any tool's status); everything else
+// is a command.
 const ANSWER_TOOLS = new Set(['live', 'list_tabs']);
 
 export const SYSTEM = [
@@ -35,6 +36,10 @@ export const SYSTEM = [
   'Wähle das passende Werkzeug und rufe es sofort auf, ohne Rückfrage.',
   'Braucht ein Befehl mehrere Schritte (z. B. suchen und dann das zweite Video öffnen), rufe alle Werkzeuge in derselben Antwort nacheinander auf.',
   'Fragen nach Leistung, Puls, Trittfrequenz, Strecke oder Zeit beantwortest du mit dem Werkzeug live.',
+  'Den Fernseher ein- oder ausschalten (Strom) heißt tv_plug; das Werkzeug tv steuert nur die Seite /tv.',
+  '„Später ansehen" ist die Playlist watch_later, „Videos mit Mag ich" die Playlist liked.',
+  'Mails (Apple Mail) steuert das Werkzeug mail: „nächste", „nächste Mail", „eins runter" heißt down; „vorige", „eins hoch", „zurück" heißt up; „lösch die Mail", „weg damit", „in den Papierkorb" heißt trash; „nach Old", „verschieb nach Archiv", „in den Ordner X" heißt move mit folder = dem Ordnernamen; „welche Mail ist das" heißt status.',
+  'Wohin der Ton von YouTube und YouTube Music geht, stellt audio_output ein: „Musik auf die AirPods" heißt device AirPods, „Ton auf den Fernseher" heißt device SyncMaster, „Ton auf den Mac" oder „Standard" heißt device default.',
   'Antworte immer auf Deutsch in einem kurzen Satz.',
 ].join(' ');
 
@@ -80,7 +85,9 @@ function done(action) {
 }
 
 // Runs one spoken command. chatImpl(body) → assistant message; runTool(name, args) →
-// {ok, result} or {ok: false, error}.
+// {ok, result, say?} or {ok: false, error}. A tool's say is its own sentence for the spoken
+// reply, which may name content (the selected mail): it goes only into the answer's say, for
+// the listener on this Mac, never into reply (shown on web pages, logged) or to the model.
 export async function ask(text, { chatImpl = chat, runTool } = {}) {
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: text }];
   const first = await chatImpl({ messages, tools: chatTools });
@@ -89,6 +96,7 @@ export async function ask(text, { chatImpl = chat, runTool } = {}) {
 
   messages.push({ ...first, content: clean(first.content) });
   const actions = [];
+  const says = []; // each tool's own sentence for the spoken reply, if it has one
   for (const call of calls) {
     let args;
     try {
@@ -98,16 +106,22 @@ export async function ask(text, { chatImpl = chat, runTool } = {}) {
     }
     const answer = await runTool(call.function.name, args);
     actions.push({ tool: call.function.name, args, ok: answer.ok });
+    says.push(answer.say);
     const content = answer.ok ? JSON.stringify(answer.result) : `Error: ${answer.error}`;
     messages.push({ role: 'tool', tool_call_id: call.id, content });
-    if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, actions };
+    if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, error: answer.error, actions };
   }
 
-  if (!actions.some((a) => ANSWER_TOOLS.has(a.tool))) {
-    return { ok: true, reply: actions.map(done).join(' · '), actions };
+  // A question: a tool that answers one, or any tool asked for its status, unless the tool
+  // gave its own sentence.
+  const lines = actions.map(done).join(' · ');
+  const spoken = says.some(Boolean) ? actions.map((a, i) => says[i] ?? done(a)) : null;
+  if (!actions.some((a, i) => !says[i] && (ANSWER_TOOLS.has(a.tool) || a.args?.action === 'status'))) {
+    return { ok: true, reply: lines, actions, ...(spoken && { say: spoken.join(' · ') }) };
   }
   const second = await chatImpl({ messages, tools: chatTools });
-  return { ok: true, reply: clean(second.content) || actions.map(done).join(' · '), actions };
+  const reply = clean(second.content) || lines;
+  return { ok: true, reply, actions, ...(spoken && { say: [...spoken, reply].join(' · ') }) };
 }
 
 // Loads the model and its prompt before the first command, so that one isn't slow.
@@ -115,6 +129,31 @@ export async function warmUp(chatImpl = chat) {
   const t0 = Date.now();
   await chatImpl({ messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: 'ok' }], tools: chatTools, max_tokens: 1 });
   return Date.now() - t0;
+}
+
+// Runs a tool for a voice command: one of spoken (name → async args → {result, say}, tools of
+// this server with their own sentence for the reply, which /api/control leaves out) here, the
+// others through the dev server at base.
+async function runTool(name, args, base, spoken) {
+  if (!Object.hasOwn(spoken, name)) return callTool(name, args, fetch, base);
+  try {
+    return { ok: true, ...(await spoken[name](args)) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+
+// Sends a voice command to the dev server at base: {ok, reply, say?, actions}.
+// The default timeout covers two model rounds (180 s each) and the slowest tool (90 s).
+export async function askDev(text, base = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700', timeoutMs = 480000) {
+  const res = await fetch(`${base}/api/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-StrideCast-Control': '1' },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 function readJson(req) {
@@ -132,8 +171,8 @@ function readJson(req) {
 }
 
 // For the dev server: true when the request was /api/ask. base is the dev server's own
-// address, where the tools go (/api/control, /api/now).
-export function handleAssistant(pathname, req, res, base) {
+// address, where the tools go (/api/control, /api/now); spoken: see runTool.
+export function handleAssistant(pathname, req, res, base, spoken = {}) {
   if (pathname !== '/api/ask') return false;
   if (!allowed(req.headers)) {
     res.writeHead(403).end();
@@ -151,7 +190,7 @@ export function handleAssistant(pathname, req, res, base) {
     if (typeof text !== 'string' || !text.trim()) return reply({ ok: false, reply: 'kein Text' });
     const t0 = Date.now();
     try {
-      const answer = await ask(text.trim().slice(0, 500), { runTool: (name, args) => callTool(name, args, fetch, base) });
+      const answer = await ask(text.trim().slice(0, 500), { runTool: (name, args) => runTool(name, args, base, spoken) });
       console.log(`voice: "${text.trim()}" → ${answer.reply} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
       reply(answer);
     } catch (error) {
@@ -163,11 +202,6 @@ export function handleAssistant(pathname, req, res, base) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const base = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700';
-  const res = await fetch(`${base}/api/ask`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-StrideCast-Control': '1' },
-    body: JSON.stringify({ text: process.argv.slice(2).join(' ') }),
-  });
-  console.log((await res.json()).reply);
+  const answer = await askDev(process.argv.slice(2).join(' '));
+  console.log(answer.reply); // not say: this may run in a Claude session
 }

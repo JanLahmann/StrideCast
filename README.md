@@ -90,6 +90,11 @@ The extension in `extension/` shows your live values on top of youtube.com, musi
 - **show_tab:** brings a tab to the front, or opens it: youtube, music, tv, whatsapp, teams, outlook, printer, prusa. **list_tabs:** which of them are open.
 - **media:** play, pause, toggle, forward/back, restart, volume, mute, next (YouTube), fullscreen (the Chrome window), in the front tab or a named one.
 - **youtube_search**, **youtube_open** (the n-th video on the page), **tv** (start, stop, camera, values), **overlay** (bar, panel, hidden), **live** (the current values).
+- **youtube_playlist:** Watch Later or Liked videos, from the n-th entry, optionally shuffled. **playlist_remove:** removes the playing video (now, or once it has ended) or one named by a part of its title from the playlist; only when asked. **youtube_channel:** the channel of the playing video, and one of its videos by title or number. **scroll:** the front tab, by screen pages.
+- **tv_plug:** switches the TV's power plug (a Hue smart plug) on or off. It runs in the dev server, over the Hue bridge's local API, with the bridge address, API key and plug name from `~/.config/hue/hue.json` (`plugs["elyx-tv"]`); it switches that plug only.
+- **mail:** Apple Mail on the Mac, the selected mail in the message list: down (next), up (previous), trash (to the Trash, with Mail's delete), move (to a folder of the same account, by its exact name or the only one that matches ignoring case), status. It runs in the dev server with `osascript` (`server/mail.applescript`): up and down press the arrow keys in Mail, so Mail's main window needs the focus in its message list; trash and move first move the selection to the next mail. It never opens a message window. The answer says only what happened; the sender and subject go only into the spoken reply on the Mac (see Hands-free voice mode).
+- **audio_output:** where YouTube and YouTube Music play their sound, by a part of the device name ("AirPods", "SyncMaster" for the TV over HDMI, "default"), in all their open tabs; remembered like the choice in the overlay panel. Chrome shows the output names only on sites that may use the microphone (allowed once with "Choose output…" in the panel).
+- **distance_skip:** next video at every full 0.5 km (or another step, from a minimum distance on), from the live values in the dev server; off and status.
 - The answers say what happened, never what a page shows: no tab titles, mail or chat text. Reading content will be a separate server, for a local model only.
 - LM Studio: add the server to `~/.lmstudio/mcp.json` with the absolute path, e.g. `{"mcpServers": {"stridecast-control": {"command": "node", "args": ["/Users/you/GitHub/StrideCast/mcp/control.mjs"]}}}`. Calling it through LM Studio's API needs "Require Authentication" and a token that allows servers from mcp.json.
 
@@ -104,6 +109,31 @@ Spoken commands run on this Mac, with a model in LM Studio (default identifier `
 - The dev server loads the model when it starts (`STRIDECAST_VOICE=0` skips that). `LMSTUDIO_URL` and `STRIDECAST_MODEL` change the defaults.
 - With authentication on in LM Studio, the token goes in `~/.config/lmstudio/token` (mode 600).
 - From the command line: `node server/assistant.mjs "pause the video"`.
+
+## Hands-free voice mode (Mac)
+
+Always listening, for commands that start with the wake word, e.g. "Stride, nächste Mail", "Stride, lösch die Mail", "Stride, nach Old", "Stride, Musik auf die AirPods", "Stride, Pause". Saying only "Stride" and pausing plays a short sound; the next sentence is then the command. The listener sends the command to the voice commands above (`POST /api/ask`, the dev server must run) and speaks the answer with `say` (voice Anna). While it speaks, it doesn't listen.
+
+```sh
+npm run listen -- --list-mics             # the microphones
+npm run listen                            # start, microphone: the AirPods (Ctrl+C ends it)
+npm run listen -- --mic "Jabra"           # another microphone (a part of its name; "default": the system input)
+npm run listen:stop                       # end it from another terminal
+```
+
+- **Setup: microphone in the AirPods, music on the TV.** The listener uses the AirPods Pro's microphone by default (the first input whose name contains "AirPods"; `--mic` or `STRIDECAST_MIC` picks another, e.g. "Jabra" or "TONOR"). The spoken replies go to the Mac's sound output, i.e. the AirPods while they are connected. The music plays on the TV: "Ton auf den Fernseher" (audio_output, SyncMaster over HDMI).
+- While their microphone is in use, macOS switches the AirPods to the headset profile (HFP): their sound gets poor, so music in the AirPods is not recommended while the listener runs ("Musik auf die AirPods" works, but sounds like a phone call). With music in the AirPods, use a Mac microphone (`--mic "Jabra"`) instead.
+- AirPods that disconnect (Bluetooth drop, back in the case) and come back: the listener says "waiting for the microphone" and listens again on its own once they are back, no restart needed.
+- macOS may pause the playing video when the AirPods leave the ears (automatic ear detection) or switch to the iPhone. So the iPhone doesn't take them over: on the Mac, System Settings > (the AirPods) > "Connect to This Mac": "When Last Connected to This Mac". Turn off "Automatic Ear Detection" there if the pauses get in the way.
+- Speech recognition is Apple's, on this Mac only (`requiresOnDeviceRecognition`), German by default (`--locale en-US` for English; German recognition understands most English commands). Nothing is downloaded and nothing goes to a server.
+- `listener/listen.swift` is a small command-line tool, built with `swiftc` on the first start (Xcode command line tools) into `listener/.build/`. `listener/listen.mjs` finds the wake word and talks to the dev server.
+- The wake word is "Stride" (`--wake` or `STRIDECAST_WAKE` changes it); near misses such as "Streit", "Straight" or "Strайд" count too, more in `STRIDECAST_WAKE_ALIASES` (comma-separated). `--voice` picks another German voice.
+- The spoken mail reply names the sender and the subject of the mail now selected, e.g. "Gelöscht. Jetzt: o2, Online-Rechnung." It stays on the Mac: the MCP answer (Claude's side), the dev server's log and the answer shown in the browser tab carry only what happened.
+- **"Stride, Claude: <text>"** (also "Klaus", "Claud" and other near misses) types <text> into Jan's Claude Code session in the VS Code terminal as his own prompt, presses Return and says "An Claude geschickt." Start the listener with the session's terminal: `npm run listen -- --claude-tty ttys030` (`tty` in that terminal shows it; `STRIDECAST_CLAUDE_TTY` sets it too). The listener finds the `claude` process on that terminal, raises the VS Code window of its folder (`--claude-window` overrides it), focuses the terminal named `claude` through Quick Open (`term claude`; `--claude-terminal` for another name), checks that the focus is in that terminal (its accessibility label names it; otherwise it stops with Escape and types nothing), pastes the text and gives the clipboard (text) and the front app back. `--claude-dry-run` checks the session and the window without typing anything.
+  - Only the listener can do this: no HTTP endpoint, MCP tool or extension command types into the terminal. What the microphone hears counts, though: a video in the room that says "Stride, Claude …" would be typed too, so keep the TV's sound away from the microphone (AirPods) and the window's Claude session in a mode that asks before risky actions.
+  - It needs Accessibility for the app that runs `npm run listen` (keys through System Events) and Automation (System Events, VS Code).
+- It never starts by itself (no login item).
+- macOS asks once each: microphone and speech recognition for `stridecast-listen` itself (it starts itself as its own process for macOS's privacy settings, so the terminal app needs no speech-recognition permission; a rebuild after a change to `listen.swift` asks again); for the mail commands, the app that runs the dev server needs Automation (Mail, System Events) and Accessibility (the arrow keys go through System Events).
 
 ## Quick start (QZ, until the bridge is in this repo)
 

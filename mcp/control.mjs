@@ -15,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 const BASE = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700';
 const TABS = ['youtube', 'music', 'tv', 'whatsapp', 'teams', 'outlook', 'printer', 'prusa'];
 
+// Tools that run on the Mac (here or in the dev server), not in the extension.
+export const SERVER_TOOLS = new Set(['live', 'tv_plug', 'distance_skip', 'mail']);
+
 export const tools = [
   {
     name: 'show_tab',
@@ -28,11 +31,11 @@ export const tools = [
   },
   {
     name: 'media',
-    description: 'Control the video in the front tab, or in the named tab: play, pause, toggle, forward/back (value = seconds, default 10), restart, volume (value = 0-100), mute, unmute, next (next YouTube video), fullscreen (toggles the Chrome window full screen).',
+    description: 'Control the video in the front tab, or in the named tab: play, pause, toggle, forward/back (value = seconds, default 10), restart, volume (value = 0-100), mute, unmute, next (next YouTube video), status (position and duration only), fullscreen (toggles the Chrome window full screen).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['play', 'pause', 'toggle', 'forward', 'back', 'restart', 'volume', 'mute', 'unmute', 'next', 'fullscreen'] },
+        action: { type: 'string', enum: ['play', 'pause', 'toggle', 'forward', 'back', 'restart', 'volume', 'mute', 'unmute', 'next', 'status', 'fullscreen'] },
         value: { type: 'number' },
         tab: { type: 'string', enum: TABS },
       },
@@ -46,8 +49,98 @@ export const tools = [
   },
   {
     name: 'youtube_open',
-    description: 'Open the n-th video of the list on the YouTube page (search results or home), counting from 1.',
-    inputSchema: { type: 'object', properties: { n: { type: 'integer', minimum: 1 } } },
+    description: 'Open a video on the YouTube page (search results, home or a playlist): the n-th in the list, counting from 1, or the one at a position on the screen as Jan sees it: row and column of the videos in view, counting from 1, -1 for the last, or "middle".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        n: { type: 'integer', minimum: 1 },
+        row: { oneOf: [{ type: 'integer' }, { type: 'string', enum: ['middle'] }] },
+        column: { oneOf: [{ type: 'integer' }, { type: 'string', enum: ['middle'] }] },
+      },
+    },
+  },
+  {
+    name: 'youtube_playlist',
+    description: 'Open a YouTube playlist of Jan\'s and start a video: watch_later or liked; n = the n-th entry, counting from 1 (default 1); shuffle = play in random order (without n: a random start). The answer names no titles.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        list: { type: 'string', enum: ['watch_later', 'liked'] },
+        n: { type: 'integer', minimum: 1 },
+        shuffle: { type: 'boolean' },
+      },
+      required: ['list'],
+    },
+  },
+  {
+    name: 'playlist_remove',
+    description: 'Remove one video from the playlist in the YouTube tab (the playlist page or the playlist next to the video): the playing video, or the one whose title contains the words in title. after_end = remove the playing video only once it has ended, after the next one started (best effort: nothing happens if Jan skips it or leaves the page first). Removes only when called; answers only how many were removed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        after_end: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'youtube_channel',
+    description: 'Open the channel of the video playing in the YouTube tab, on its videos tab; with title or n, also open a video there: the newest whose title contains the words or numbers in title (e.g. "Partymix 74"), or the n-th from the newest. Loads more videos until it finds one.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        n: { type: 'integer', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'scroll',
+    description: 'Scroll the front tab (or the named tab) down or up by a number of screen pages (default 1).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        direction: { type: 'string', enum: ['down', 'up'] },
+        pages: { type: 'number', minimum: 0 },
+        tab: { type: 'string', enum: TABS },
+      },
+      required: ['direction'],
+    },
+  },
+  {
+    name: 'tv_plug',
+    description: 'Switch the TV\'s power plug on or off, or ask whether it is on (status). Answers {on}. Switches nothing else.',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['on', 'off', 'status'] } }, required: ['action'] },
+  },
+  {
+    name: 'distance_skip',
+    description: 'Next YouTube video at every full step of cross-trainer distance: on (step in km, default 0.5; from = no skip before this distance in km, default 0), off, or status (on, step, from, nextAt in km, skips so far).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['on', 'off', 'status'] },
+        step: { type: 'number', minimum: 0.01 },
+        from: { type: 'number', minimum: 0 },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'mail',
+    description: 'Apple Mail on the Mac, the selected mail in the message list: down (next mail), up (previous mail), trash (move it to the Trash; the next mail is selected), move (to the folder named in folder, of the same account), status. Answers only what happened, never a sender or subject.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['up', 'down', 'trash', 'move', 'status'] },
+        folder: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'audio_output',
+    description: 'The sound output for YouTube and YouTube Music in all their open tabs: a part of the device name, e.g. "AirPods", "SyncMaster" (the TV over HDMI), "Jabra", or "default" for the Mac\'s default output. Remembered for later tabs.',
+    inputSchema: { type: 'object', properties: { device: { type: 'string' } }, required: ['device'] },
   },
   {
     name: 'tv',
@@ -77,7 +170,7 @@ export async function callTool(name, args, fetchImpl = fetch, base = BASE) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-StrideCast-Control': '1' },
     body: JSON.stringify({ command: name, args }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(90000), // longer than the relay waits for the slowest command (server/control.mjs)
   });
   return res.json();
 }

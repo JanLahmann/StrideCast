@@ -64,8 +64,10 @@
   const editable = (el) => el instanceof Element
     && (el.isContentEditable || el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
 
+  // Only real pastes and keys: a page's script can dispatch fake ones (isTrusted false).
   function onPaste(e) {
     if (!alive()) return removeEventListener('paste', onPaste, true);
+    if (!e.isTrusted) return;
     const target = e.composedPath()[0];
     if (target === input || editable(target) || editable(document.activeElement)) return;
     const text = e.clipboardData?.getData('text/plain')?.trim();
@@ -90,15 +92,16 @@
   }
   input.addEventListener('keydown', (e) => {
     e.stopPropagation(); // keep the page's own shortcuts (YouTube: k, f, …) out of the field
-    if (e.key === 'Enter') submit();
+    if (e.key === 'Enter' && e.isTrusted) submit();
     if (e.key === 'Escape') close();
   });
   // Dictation pastes the whole command at once: send it right away.
-  input.addEventListener('paste', () => setTimeout(submit, 0));
+  input.addEventListener('paste', (e) => { if (e.isTrusted) setTimeout(submit, 0); });
   input.addEventListener('blur', () => { if (!input.value.trim()) close(); });
 
   function onKey(e) {
     if (!alive()) return removeEventListener('keydown', onKey, true);
+    if (!e.isTrusted) return;
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyV') {
       e.preventDefault();
       e.stopPropagation();

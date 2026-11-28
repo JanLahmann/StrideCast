@@ -12,6 +12,10 @@
 
 export const CONTROL_HEADER = 'x-stridecast-control';
 
+// Commands that wait for pages to load (and load more), with how long the relay waits for
+// their answer; every other command gets the default 10 s.
+export const SLOW_COMMANDS = { youtube_playlist: 30000, youtube_channel: 75000 };
+
 export function createControlRelay() {
   const queue = []; // commands no extension has taken yet
   const waitingPolls = []; // extension polls waiting for a command
@@ -75,6 +79,9 @@ export function createControlRelay() {
 
 const relay = createControlRelay();
 
+// Sends a command to the extension from this server (e.g. the distance skip's next video).
+export const sendCommand = (command, args, timeoutMs) => relay.send(command, args, timeoutMs);
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -100,8 +107,18 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-// Returns true when the request was a control request.
-export function handleControl(pathname, req, res) {
+// Runs a command of this server: {ok, result} or {ok: false, error}.
+async function runLocal(command, args) {
+  try {
+    return { ok: true, result: await command(args ?? {}) };
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+}
+
+// Returns true when the request was a control request. local: {command: async (args) →
+// result}, for the commands that run on this server instead of in the extension.
+export function handleControl(pathname, req, res, local = {}) {
   const routes = ['/api/control', '/__control/next', '/__control/result'];
   if (!routes.includes(pathname)) return false;
   if (!allowed(req.headers)) {
@@ -127,7 +144,8 @@ export function handleControl(pathname, req, res) {
   } else if (pathname === '/api/control' && req.method === 'POST') {
     readJson(req).then(async ({ command, args }) => {
       if (typeof command !== 'string') return json(res, 400, { ok: false, error: 'no command' });
-      json(res, 200, await relay.send(command, args));
+      const own = Object.hasOwn(local, command) ? local[command] : null;
+      json(res, 200, own ? await runLocal(own, args) : await relay.send(command, args, SLOW_COMMANDS[command]));
     }, () => res.writeHead(400).end());
   } else {
     res.writeHead(405).end();
