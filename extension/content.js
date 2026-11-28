@@ -302,6 +302,13 @@ const HTML = `
       routeMedia();
     });
     navigator.mediaDevices.addEventListener('devicechange', fillOutputs);
+    // A new output from the remote control (audio_output in control.js) or another tab.
+    chrome.storage.onChanged.addListener(async (changes, area) => {
+      if (area !== 'local' || !changes.output || !chrome.runtime?.id) return;
+      sinkLabel = changes.output.newValue ?? '';
+      await fillOutputs().catch(() => {});
+      routeMedia();
+    });
     await fillOutputs().catch(() => {});
   } else output.hidden = true;
 

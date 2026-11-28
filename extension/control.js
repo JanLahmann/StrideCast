@@ -348,6 +348,15 @@ function pageTv(action) {
   return { done: action, cameraShown: !document.getElementById('cam')?.hidden, running: document.getElementById('start')?.hidden ?? null };
 }
 
+// Runs in the page: the names of the sound outputs. Chrome shows them only on sites that may
+// use the microphone (youtube.com and music.youtube.com, once allowed in the overlay panel).
+async function pageOutputs() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices.filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.label).map((d) => d.label);
+}
+
+const DEFAULT_OUTPUT = /^(default|standard|mac|system)$/i;
+
 const commands = {
   async list_tabs() {
     const open = {};
@@ -454,6 +463,23 @@ const commands = {
     const result = await run(tab, pageTv, [action]);
     if (result?.error) throw new Error(result.error);
     return result;
+  },
+  // Saves the output's name; the overlay (content.js) routes the videos of every tab to it.
+  async audio_output({ device }) {
+    const wanted = String(device ?? '').trim();
+    if (!wanted) throw new Error('no device named');
+    const tabs = await chrome.tabs.query({ url: [...TABS.youtube.match, ...TABS.music.match] });
+    if (!tabs.length) throw new Error('no YouTube or YouTube Music tab is open');
+    let output = '';
+    if (!DEFAULT_OUTPUT.test(wanted)) {
+      const labels = [...new Set((await Promise.all(tabs.map((tab) => run(tab, pageOutputs).catch(() => [])))).flat())];
+      if (!labels.length) throw new Error('Chrome shows no output names yet: pick "Choose output…" once in the overlay panel on YouTube');
+      const found = matchTitles(labels, wanted);
+      if (!found.length) throw new Error(`no output matches "${wanted}"; known: ${labels.join(', ')}`);
+      output = labels[found[0]];
+    }
+    await chrome.storage.local.set({ output });
+    return { output: output || 'default', tabs: tabs.length };
   },
   async overlay({ mode }) {
     const tab = await targetTab();

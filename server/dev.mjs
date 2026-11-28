@@ -2,7 +2,7 @@
 // on /api/now), the network cameras on /cam/<name>.mjpg (see cameras.mjs), and reloads open pages when a file under web/ changes. /__extension tells the
 // Chrome extension when its own files changed, so it reloads itself. /api/control passes
 // commands to the extension (control.mjs), or runs them here (the TV plug in hue.mjs, the
-// distance skip in distance-skip.mjs); /api/ask runs a voice command with the local model
+// distance skip in distance-skip.mjs, Apple Mail in mail.mjs); /api/ask runs a voice command with the local model
 // (assistant.mjs). Listens on this
 // computer only (127.0.0.1).
 
@@ -16,6 +16,7 @@ import { cameras, handleCamera } from './cameras.mjs';
 import { handleControl, sendCommand } from './control.mjs';
 import { createDistanceSkip } from './distance-skip.mjs';
 import { tvPlug } from './hue.mjs';
+import { mail } from './mail.mjs';
 import { handleAssistant, warmUp } from './assistant.mjs';
 
 const root = resolve(fileURLToPath(new URL('../web', import.meta.url)));
@@ -53,7 +54,10 @@ const distanceSkip = createDistanceSkip(() => sendCommand('media', { action: 'ne
 const localCommands = {
   tv_plug: ({ action }) => tvPlug(action),
   distance_skip: (args) => distanceSkip.set(args, current.distance),
+  mail: async (args) => (await mail(args)).result, // without the sentence that names the mail
 };
+// Local tools whose voice reply has its own sentence (it may name a mail: on this Mac only).
+const spokenTools = { mail };
 
 async function fetchFromBridge() {
   if (fetching) return;
@@ -144,7 +148,7 @@ createServer((req, res) => {
     // a camera picture
   } else if (handleControl(url.pathname, req, res, localCommands)) {
     // a remote control command (see control.mjs)
-  } else if (handleAssistant(url.pathname, req, res, `http://${host}:${port}`)) {
+  } else if (handleAssistant(url.pathname, req, res, `http://${host}:${port}`, spokenTools)) {
     // a voice command (see assistant.mjs)
   } else if (url.pathname === '/__extension') {
     extensionStamp().then((stamp) => {

@@ -92,6 +92,8 @@ The extension in `extension/` shows your live values on top of youtube.com, musi
 - **youtube_search**, **youtube_open** (the n-th video on the page), **tv** (start, stop, camera, values), **overlay** (bar, panel, hidden), **live** (the current values).
 - **youtube_playlist:** Watch Later or Liked videos, from the n-th entry, optionally shuffled. **playlist_remove:** removes the playing video (now, or once it has ended) or one named by a part of its title from the playlist; only when asked. **youtube_channel:** the channel of the playing video, and one of its videos by title or number. **scroll:** the front tab, by screen pages.
 - **tv_plug:** switches the TV's power plug (a Hue smart plug) on or off. It runs in the dev server, over the Hue bridge's local API, with the bridge address, API key and plug name from `~/.config/hue/hue.json` (`plugs["elyx-tv"]`); it switches that plug only.
+- **mail:** Apple Mail on the Mac, the selected mail in the message list: down (next), up (previous), trash (to the Trash, with Mail's delete), move (to a folder of the same account, by its exact name or the only one that matches ignoring case), status. It runs in the dev server with `osascript` (`server/mail.applescript`): up and down press the arrow keys in Mail, so Mail's main window needs the focus in its message list; trash and move first move the selection to the next mail. It never opens a message window. The answer says only what happened; the sender and subject go only into the spoken reply on the Mac (see Hands-free voice mode).
+- **audio_output:** where YouTube and YouTube Music play their sound, by a part of the device name ("AirPods", "SyncMaster" for the TV over HDMI, "default"), in all their open tabs; remembered like the choice in the overlay panel. Chrome shows the output names only on sites that may use the microphone (allowed once with "Choose output…" in the panel).
 - **distance_skip:** next video at every full 0.5 km (or another step, from a minimum distance on), from the live values in the dev server; off and status.
 - The answers say what happened, never what a page shows: no tab titles, mail or chat text. Reading content will be a separate server, for a local model only.
 - LM Studio: add the server to `~/.lmstudio/mcp.json` with the absolute path, e.g. `{"mcpServers": {"stridecast-control": {"command": "node", "args": ["/Users/you/GitHub/StrideCast/mcp/control.mjs"]}}}`. Calling it through LM Studio's API needs "Require Authentication" and a token that allows servers from mcp.json.
@@ -107,6 +109,24 @@ Spoken commands run on this Mac, with a model in LM Studio (default identifier `
 - The dev server loads the model when it starts (`STRIDECAST_VOICE=0` skips that). `LMSTUDIO_URL` and `STRIDECAST_MODEL` change the defaults.
 - With authentication on in LM Studio, the token goes in `~/.config/lmstudio/token` (mode 600).
 - From the command line: `node server/assistant.mjs "pause the video"`.
+
+## Hands-free voice mode (Mac)
+
+Always listening, for commands that start with the wake word, e.g. "Stride, nächste Mail", "Stride, lösch die Mail", "Stride, nach Old", "Stride, Musik auf die AirPods", "Stride, Pause". Saying only "Stride" and pausing plays a short sound; the next sentence is then the command. The listener sends the command to the voice commands above (`POST /api/ask`, the dev server must run) and speaks the answer with `say` (voice Anna). While it speaks, it doesn't listen.
+
+```sh
+npm run listen -- --list-mics             # the microphones
+npm run listen -- --mic "Jabra Speak 710" # start (Ctrl+C ends it)
+npm run listen:stop                       # end it from another terminal
+```
+
+- **Recommended setup: music in the AirPods, microphone on the Mac** (Jabra Speak 710 or TONOR TC30). As soon as the AirPods' microphone is in use, macOS switches them to the headset profile (HFP) and music in them sounds poor. So start the listener with `--mic "Jabra"` or `--mic "TONOR"` (a part of the name is enough; `STRIDECAST_MIC` sets it too), and send the music to the AirPods with "Musik auf die AirPods" (audio_output). Without `--mic` it uses the system default input, and warns when that is the AirPods.
+- Speech recognition is Apple's, on this Mac only (`requiresOnDeviceRecognition`), German by default (`--locale en-US` for English; German recognition understands most English commands). Nothing is downloaded and nothing goes to a server.
+- `listener/listen.swift` is a small command-line tool, built with `swiftc` on the first start (Xcode command line tools) into `listener/.build/`. `listener/listen.mjs` finds the wake word and talks to the dev server.
+- The wake word is "Stride" (`--wake` or `STRIDECAST_WAKE` changes it); near misses such as "Streit", "Straight" or "Strайд" count too, more in `STRIDECAST_WAKE_ALIASES` (comma-separated). `--voice` picks another German voice.
+- The spoken mail reply names the sender and the subject of the mail now selected, e.g. "Gelöscht. Jetzt: o2, Online-Rechnung." It stays on the Mac: the MCP answer (Claude's side), the dev server's log and the answer shown in the browser tab carry only what happened.
+- It never starts by itself (no login item).
+- macOS asks once each: microphone and speech recognition for the app that runs `npm run listen` (Terminal, or the app whose terminal it is); for the mail commands, the app that runs the dev server needs Automation (Mail, System Events) and Accessibility (the arrow keys go through System Events).
 
 ## Quick start (QZ, until the bridge is in this repo)
 

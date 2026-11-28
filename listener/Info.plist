@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>org.stridecast.listen</string>
+  <key>CFBundleName</key>
+  <string>StrideCast Listener</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>StrideCast listens for voice commands that start with the wake word.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>StrideCast turns voice commands into text on this Mac.</string>
+</dict>
+</plist>

@@ -16,7 +16,7 @@ const BASE = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700';
 const TABS = ['youtube', 'music', 'tv', 'whatsapp', 'teams', 'outlook', 'printer', 'prusa'];
 
 // Tools that run on the Mac (here or in the dev server), not in the extension.
-export const SERVER_TOOLS = new Set(['live', 'tv_plug', 'distance_skip']);
+export const SERVER_TOOLS = new Set(['live', 'tv_plug', 'distance_skip', 'mail']);
 
 export const tools = [
   {
@@ -124,6 +124,23 @@ export const tools = [
       },
       required: ['action'],
     },
+  },
+  {
+    name: 'mail',
+    description: 'Apple Mail on the Mac, the selected mail in the message list: down (next mail), up (previous mail), trash (move it to the Trash; the next mail is selected), move (to the folder named in folder, of the same account), status. Answers only what happened, never a sender or subject.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['up', 'down', 'trash', 'move', 'status'] },
+        folder: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'audio_output',
+    description: 'The sound output for YouTube and YouTube Music in all their open tabs: a part of the device name, e.g. "AirPods", "SyncMaster" (the TV over HDMI), "Jabra", or "default" for the Mac\'s default output. Remembered for later tabs.',
+    inputSchema: { type: 'object', properties: { device: { type: 'string' } }, required: ['device'] },
   },
   {
     name: 'tv',
