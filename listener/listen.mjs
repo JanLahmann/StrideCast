@@ -206,6 +206,7 @@ createInterface({ input: recognizer.stdout }).on('line', (line) => {
     console.log(`listening on "${message.ready}" for "${options.wake} …" (${options.locale}); Ctrl+C or npm run listen:stop ends it`);
   } else if (message.waiting) console.log(`waiting for the microphone: ${message.waiting}`);
   else if (message.error) console.error(`listener: ${message.error}`);
+  else if (message.debug) console.error(`debug: ${message.debug}`); // STRIDECAST_LISTEN_DEBUG=1
   else if (message.text) heard(message.text);
 });
 
