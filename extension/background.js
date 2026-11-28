@@ -1,4 +1,4 @@
-importScripts('control.js'); // remote control commands from the Mac (pollControl)
+importScripts('lib/titles.js', 'control.js'); // remote control commands from the Mac (pollControl)
 
 // Fetches the current values for the overlays. Content scripts run under the page's origin
 // (youtube.com), which the browser keeps from reading local addresses; the extension may.

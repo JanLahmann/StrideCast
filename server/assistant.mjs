@@ -35,6 +35,8 @@ export const SYSTEM = [
   'Wähle das passende Werkzeug und rufe es sofort auf, ohne Rückfrage.',
   'Braucht ein Befehl mehrere Schritte (z. B. suchen und dann das zweite Video öffnen), rufe alle Werkzeuge in derselben Antwort nacheinander auf.',
   'Fragen nach Leistung, Puls, Trittfrequenz, Strecke oder Zeit beantwortest du mit dem Werkzeug live.',
+  'Den Fernseher ein- oder ausschalten (Strom) heißt tv_plug; das Werkzeug tv steuert nur die Seite /tv.',
+  '„Später ansehen" ist die Playlist watch_later, „Videos mit Mag ich" die Playlist liked.',
   'Antworte immer auf Deutsch in einem kurzen Satz.',
 ].join(' ');
 
