@@ -148,6 +148,7 @@ func startRecognition() {
       } else if error != nil {
         // E.g. no speech for a while: start over, after a second when nothing was heard (an
         // error that repeats at once would otherwise spin).
+        if debug, let error { emit("debug", "recognition error: \(error)") }
         if !heard.isEmpty { return finishUtterance() }
         stopRecognition()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -220,6 +221,7 @@ func startAudio() {
   let format = next.inputNode.outputFormat(forBus: 0)
   guard format.sampleRate > 0 else { emit("error", "the microphone \(name) delivers no audio yet, trying again"); return scheduleRestart(after: 3) }
   next.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    if debug { meter(buffer) }
     lock.withLock { request?.append(buffer) }
   }
   next.prepare()
@@ -237,6 +239,7 @@ func startAudio() {
   }
   if !paused { startRecognition() }
   emit("ready", name)
+  if debug { emit("debug", "format \(format.sampleRate) Hz, \(format.channelCount) ch") }
 }
 
 // Devices come and go (and the default input changes): restart when the microphone in use
@@ -250,7 +253,33 @@ func watchDevices() {
   }
 }
 
+// STRIDECAST_LISTEN_DEBUG=1: authorization, audio format, and every 2 s the buffers and the
+// loudness (RMS) of the microphone, plus partial results.
+let debug = ProcessInfo.processInfo.environment["STRIDECAST_LISTEN_DEBUG"] == "1"
+var buffers = 0
+var peakRms: Float = 0
+func meter(_ buffer: AVAudioPCMBuffer) {
+  guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+  var sum: Float = 0
+  for i in 0..<Int(buffer.frameLength) { sum += data[i] * data[i] }
+  let rms = (sum / Float(buffer.frameLength)).squareRoot()
+  lock.withLock {
+    buffers += 1
+    peakRms = max(peakRms, rms)
+  }
+}
+
 func run() {
+  if debug {
+    emit("debug", "speech \(SFSpeechRecognizer.authorizationStatus().rawValue), mic \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue) (3 = allowed)")
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+      let (count, rms) = lock.withLock { () -> (Int, Float) in
+        defer { buffers = 0; peakRms = 0 }
+        return (buffers, peakRms)
+      }
+      emit("debug", "\(count) buffers, peak RMS \(String(format: "%.4f", rms)), heard \"\(heard)\"")
+    }
+  }
   watchDevices()
   startAudio()
 
@@ -279,13 +308,36 @@ func run() {
   }
 }
 
+// --file <audio>: plays the file (e.g. from `say -o test.aiff`) into the same recognition
+// as the microphone, in real time, then exits: checks recognition without a microphone.
+func feedFile(_ path: String) {
+  guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+  let chunk = AVAudioFrameCount(file.processingFormat.sampleRate / 10)
+  startRecognition()
+  Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+    if !heard.isEmpty, Date().timeIntervalSince(lastChange) >= pauseSeconds { finishUtterance() }
+  }
+  Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { timer in
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk),
+          (try? file.read(into: buffer, frameCount: chunk)) != nil, buffer.frameLength > 0 else {
+      timer.invalidate()
+      // A second of silence after the speech, then stop.
+      DispatchQueue.main.asyncAfter(deadline: .now() + pauseSeconds + 2) { exit(0) }
+      return
+    }
+    if debug { meter(buffer) }
+    lock.withLock { request?.append(buffer) }
+  }
+}
+
+if debug { emit("debug", "before asking: speech \(SFSpeechRecognizer.authorizationStatus().rawValue), mic \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue) (3 = allowed, 0 = not asked yet)") }
 SFSpeechRecognizer.requestAuthorization { status in
   DispatchQueue.main.async {
     guard status == .authorized else { fail("speech recognition is not allowed (System Settings > Privacy & Security > Speech Recognition)") }
     AVCaptureDevice.requestAccess(for: .audio) { granted in
       DispatchQueue.main.async {
         guard granted else { fail("the microphone is not allowed (System Settings > Privacy & Security > Microphone)") }
-        run()
+        if let file = option("--file") { feedFile(file) } else { run() }
       }
     }
   }

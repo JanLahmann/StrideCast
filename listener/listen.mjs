@@ -16,7 +16,8 @@
 // Starts only when Jan starts it (never at login). Ctrl+C or listen:stop ends it.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -72,9 +73,24 @@ function stopRunning() {
 }
 
 // Compiles the Swift tool when it is missing or older than its source.
+// The identity to sign with: STRIDECAST_SIGN_IDENTITY, else the first "Apple Development"
+// certificate in the keychain, else ad hoc ("-"). macOS keeps the microphone and speech
+// permissions for a certificate-signed tool across rebuilds; an ad-hoc one asks again after
+// each rebuild.
+function signingIdentity() {
+  if (process.env.STRIDECAST_SIGN_IDENTITY) return process.env.STRIDECAST_SIGN_IDENTITY;
+  const list = spawnSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }).stdout ?? '';
+  return list.match(/"(Apple Development: [^"]+)"/)?.[1] ?? '-';
+}
+
+// Compiles and signs the Swift tool when its sources changed since the last build (by
+// content, not time: a checkout or pull alone doesn't rebuild it).
 function build() {
-  const mtime = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
-  if (mtime(BINARY) > Math.max(mtime(SOURCE), mtime(PLIST))) return;
+  const stamp = join(here, '.build', 'sources.sha256');
+  const hash = createHash('sha256').update(readFileSync(SOURCE)).update(readFileSync(PLIST)).digest('hex');
+  let built = '';
+  try { built = readFileSync(stamp, 'utf8'); } catch {}
+  if (built === hash && existsSync(BINARY)) return;
   console.log('building the listener (swiftc)…');
   const result = spawnSync('swiftc', ['-O', '-swift-version', '5', '-o', BINARY, SOURCE,
     '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', PLIST], { stdio: 'inherit' });
@@ -82,8 +98,14 @@ function build() {
     console.error('swiftc failed (are the Xcode command line tools installed? xcode-select --install)');
     process.exit(1);
   }
-  // A stable identity for macOS's privacy settings (microphone, speech recognition).
-  spawnSync('codesign', ['--force', '-s', '-', '-i', 'org.stridecast.listen', BINARY], { stdio: 'inherit' });
+  const identity = signingIdentity();
+  const signed = spawnSync('codesign', ['--force', '-s', identity, '-i', 'org.stridecast.listen', BINARY], { stdio: 'inherit' });
+  if (signed.status !== 0) {
+    console.error('codesign failed');
+    process.exit(1);
+  }
+  if (identity === '-') console.log('note: signed ad hoc; macOS asks for the microphone and speech recognition again after each rebuild');
+  writeFileSync(stamp, hash);
 }
 
 if (positionals[0] === 'stop') {
