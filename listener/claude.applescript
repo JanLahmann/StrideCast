@@ -44,6 +44,16 @@ on run argv
 		key code 36 -- Return: the terminal
 		delay 0.4
 		if name of first application process whose frontmost is true is not "Code" then return "error: VS Code lost the focus"
+		-- Quick Open matches loosely: paste only when the focus is in the terminal of that
+		-- name (its accessibility label, e.g. "Terminal 2, claude"), never into a shell or editor.
+		set label to ""
+		try
+			tell process "Code" to set label to (value of attribute "AXDescription" of (value of attribute "AXFocusedUIElement")) as text
+		end try
+		if label does not contain "Terminal" or label does not contain terminalName then
+			key code 53 -- Escape
+			return "error: the terminal " & terminalName & " did not get the focus"
+		end if
 		set the clipboard to promptText
 		keystroke "v" using command down
 		delay 0.3
