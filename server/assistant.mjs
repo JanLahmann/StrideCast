@@ -26,7 +26,8 @@ const LMSTUDIO = (process.env.LMSTUDIO_URL ?? 'http://127.0.0.1:1234').replace(/
 const MODEL = process.env.STRIDECAST_MODEL ?? 'gemma';
 const TOKEN_FILE = join(homedir(), '.config', 'lmstudio', 'token');
 
-// Tools whose result is the answer to a question; everything else is a command.
+// Tools whose result is the answer to a question (as is any tool's status); everything else
+// is a command.
 const ANSWER_TOOLS = new Set(['live', 'list_tabs']);
 
 export const SYSTEM = [
@@ -35,6 +36,8 @@ export const SYSTEM = [
   'Wähle das passende Werkzeug und rufe es sofort auf, ohne Rückfrage.',
   'Braucht ein Befehl mehrere Schritte (z. B. suchen und dann das zweite Video öffnen), rufe alle Werkzeuge in derselben Antwort nacheinander auf.',
   'Fragen nach Leistung, Puls, Trittfrequenz, Strecke oder Zeit beantwortest du mit dem Werkzeug live.',
+  'Den Fernseher ein- oder ausschalten (Strom) heißt tv_plug; das Werkzeug tv steuert nur die Seite /tv.',
+  '„Später ansehen" ist die Playlist watch_later, „Videos mit Mag ich" die Playlist liked.',
   'Antworte immer auf Deutsch in einem kurzen Satz.',
 ].join(' ');
 
@@ -103,7 +106,8 @@ export async function ask(text, { chatImpl = chat, runTool } = {}) {
     if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, actions };
   }
 
-  if (!actions.some((a) => ANSWER_TOOLS.has(a.tool))) {
+  // A question: a tool that answers one, or any tool asked for its status.
+  if (!actions.some((a) => ANSWER_TOOLS.has(a.tool) || a.args?.action === 'status')) {
     return { ok: true, reply: actions.map(done).join(' · '), actions };
   }
   const second = await chatImpl({ messages, tools: chatTools });

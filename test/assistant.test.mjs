@@ -37,6 +37,16 @@ test('a question goes back to the model for an answer in words', async () => {
   assert.equal(answer.reply, 'Du trittst 142 W.');
 });
 
+test('a status question goes back to the model too', async () => {
+  const { requests, chatImpl } = model(
+    { role: 'assistant', tool_calls: [call('tv_plug', { action: 'status' })] },
+    { role: 'assistant', content: 'Der Fernseher ist aus.' },
+  );
+  const answer = await ask('Ist der Fernseher an?', { chatImpl, runTool: async () => ({ ok: true, result: { on: false } }) });
+  assert.equal(requests.length, 2);
+  assert.equal(answer.reply, 'Der Fernseher ist aus.');
+});
+
 test('a failed tool stops and says why', async () => {
   const { chatImpl } = model({ role: 'assistant', tool_calls: [call('tv', { action: 'start' }), call('media', { action: 'play' })] });
   const ran = [];

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { allowed, createControlRelay } from '../server/control.mjs';
-import { handle, tools } from '../mcp/control.mjs';
+import { SERVER_TOOLS, handle, tools } from '../mcp/control.mjs';
 
 test('a command goes to the next poll and its answer comes back', async () => {
   const relay = createControlRelay();
@@ -82,13 +82,22 @@ test('an unreachable dev server becomes a tool error, not a crash', async () => 
   assert.match(call.result.content[0].text, /not reachable/);
 });
 
+test('every server tool runs on the Mac', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const dev = await readFile(new URL('../server/dev.mjs', import.meta.url), 'utf8');
+  for (const name of SERVER_TOOLS) {
+    if (name !== 'live') assert.match(dev, new RegExp(`\\b${name}: `), `server/dev.mjs has no local command "${name}"`);
+  }
+  assert.ok([...SERVER_TOOLS].every((name) => tools.some((t) => t.name === name)));
+});
+
 test('the extension knows every tab name the MCP server offers', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../extension/control.js', import.meta.url), 'utf8');
   for (const name of tools.find((t) => t.name === 'show_tab').inputSchema.properties.tab.enum) {
     assert.match(source, new RegExp(`\\b${name}: \\{\\s+match:`), `extension/control.js has no tab "${name}"`);
   }
-  for (const tool of tools.filter((t) => t.name !== 'live')) {
+  for (const tool of tools.filter((t) => !SERVER_TOOLS.has(t.name))) {
     assert.match(source, new RegExp(`async ${tool.name}\\(`), `extension/control.js has no command "${tool.name}"`);
   }
 });

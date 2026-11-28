@@ -90,6 +90,9 @@ The extension in `extension/` shows your live values on top of youtube.com, musi
 - **show_tab:** brings a tab to the front, or opens it: youtube, music, tv, whatsapp, teams, outlook, printer, prusa. **list_tabs:** which of them are open.
 - **media:** play, pause, toggle, forward/back, restart, volume, mute, next (YouTube), fullscreen (the Chrome window), in the front tab or a named one.
 - **youtube_search**, **youtube_open** (the n-th video on the page), **tv** (start, stop, camera, values), **overlay** (bar, panel, hidden), **live** (the current values).
+- **youtube_playlist:** Watch Later or Liked videos, from the n-th entry, optionally shuffled. **playlist_remove:** removes the playing video (now, or once it has ended) or one named by a part of its title from the playlist; only when asked. **youtube_channel:** the channel of the playing video, and one of its videos by title or number. **scroll:** the front tab, by screen pages.
+- **tv_plug:** switches the TV's power plug (a Hue smart plug) on or off. It runs in the dev server, over the Hue bridge's local API, with the bridge address, API key and plug name from `~/.config/hue/hue.json` (`plugs["elyx-tv"]`); it switches that plug only.
+- **distance_skip:** next video at every full 0.5 km (or another step, from a minimum distance on), from the live values in the dev server; off and status.
 - The answers say what happened, never what a page shows: no tab titles, mail or chat text. Reading content will be a separate server, for a local model only.
 - LM Studio: add the server to `~/.lmstudio/mcp.json` with the absolute path, e.g. `{"mcpServers": {"stridecast-control": {"command": "node", "args": ["/Users/you/GitHub/StrideCast/mcp/control.mjs"]}}}`. Calling it through LM Studio's API needs "Require Authentication" and a token that allows servers from mcp.json.
 
