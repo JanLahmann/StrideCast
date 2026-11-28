@@ -56,7 +56,8 @@ export function wakeCommand(text, words = wakeWords()) {
 // The sentence to speak for an /api/ask answer: its say (a tool's own sentence, e.g. the mail
 // reply) or its reply. Commands that only report "✓ tool: args" are confirmed with "Okay".
 export function speech(answer) {
-  if (!answer?.ok) return `Das hat nicht geklappt. ${shorten(String(answer?.reply ?? '').replace(/^✗ [^:]*(: [^:]*)?: /, ''))}`.trim();
+  if (!answer?.ok) return `Das hat nicht geklappt. ${shorten(String(answer?.error ?? answer?.reply ?? ''))}`.trim();
+  if (answer.reply === '?') return 'Das habe ich nicht verstanden.'; // no tool, no words
   const parts = String(answer.say ?? answer.reply ?? '').split(' · ').filter((part) => part && !part.startsWith('✓'));
   return parts.length ? parts.join(' ') : 'Okay.';
 }

@@ -120,8 +120,13 @@ func startRecognition() {
         }
         if result.isFinal { finishUtterance() }
       } else if error != nil {
-        // E.g. no speech for a while: start over.
-        finishUtterance()
+        // E.g. no speech for a while: start over, after a second when nothing was heard (an
+        // error that repeats at once would otherwise spin).
+        if !heard.isEmpty { return finishUtterance() }
+        stopRecognition()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          if task == nil, !paused, engine != nil { startRecognition() }
+        }
       }
     }
   }
@@ -260,4 +265,4 @@ SFSpeechRecognizer.requestAuthorization { status in
   }
 }
 
-dispatchMain()
+RunLoop.main.run() // not dispatchMain(): the pause timer needs a run loop

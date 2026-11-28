@@ -50,13 +50,24 @@ const { values: options, positionals } = parseArgs({
   },
 });
 
-function stopRunning() {
+// The pid of a running listener, or 0: the pid file's process, if it still is this script
+// (not another process that got the same pid after a crash).
+function runningPid() {
   try {
-    process.kill(Number(readFileSync(PID_FILE, 'utf8')), 'SIGTERM');
-    console.log('listener stopped');
+    const pid = Number(readFileSync(PID_FILE, 'utf8'));
+    const command = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).stdout;
+    return pid && command.includes('listener/listen.mjs') ? pid : 0;
   } catch {
-    console.log('the listener is not running');
+    return 0;
   }
+}
+
+function stopRunning() {
+  const pid = runningPid();
+  if (pid) {
+    process.kill(pid, 'SIGTERM');
+    console.log('listener stopped');
+  } else console.log('the listener is not running');
   rmSync(PID_FILE, { force: true });
 }
 
@@ -85,6 +96,12 @@ if (options['list-mics']) {
   process.exit(0);
 }
 
+// One listener only: two would both carry out every command (two mails in the Trash).
+if (runningPid()) {
+  console.error('the listener is already running (npm run listen:stop ends it)');
+  process.exit(1);
+}
+
 const words = wakeWords(options.wake, [...WAKE_ALIASES, ...(process.env.STRIDECAST_WAKE_ALIASES ?? '').split(',')]);
 const args = ['--locale', options.locale, ...(options.mic && options.mic !== 'default' ? ['--mic', options.mic] : [])];
 const recognizer = spawn(BINARY, args, { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -109,8 +126,10 @@ function say(text) {
 async function ask(text) {
   try {
     return await askDev(text);
-  } catch {
-    return { ok: false, reply: 'Der StrideCast-Server läuft nicht.' };
+  } catch (error) {
+    if (error.name === 'TimeoutError') return { ok: false, reply: 'Das dauert zu lange.' };
+    if (error.cause?.code === 'ECONNREFUSED') return { ok: false, reply: 'Der StrideCast-Server läuft nicht.' };
+    return { ok: false, reply: `Der StrideCast-Server: ${error.message}` };
   }
 }
 
@@ -138,8 +157,16 @@ async function heard(text) {
   busy = true;
   console.log(`> ${command}`);
   const prompt = claudeText(command);
-  const sentence = prompt === null ? speech(await ask(command)) : await toClaude(prompt);
-  console.log(`< ${sentence}`);
+  let sentence;
+  if (prompt === null) {
+    const answer = await ask(command);
+    sentence = speech(answer);
+    // Not the sentence when it names a mail: this terminal may be a Claude session.
+    console.log(`< ${answer.say ? answer.reply : sentence}`);
+  } else {
+    sentence = await toClaude(prompt);
+    console.log(`< ${sentence}`);
+  }
   await say(sentence);
   busy = false;
 }
@@ -166,3 +193,4 @@ recognizer.on('exit', (code) => {
 });
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
+process.on('SIGHUP', quit); // the terminal window closed

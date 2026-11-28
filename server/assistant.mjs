@@ -109,7 +109,7 @@ export async function ask(text, { chatImpl = chat, runTool } = {}) {
     says.push(answer.say);
     const content = answer.ok ? JSON.stringify(answer.result) : `Error: ${answer.error}`;
     messages.push({ role: 'tool', tool_call_id: call.id, content });
-    if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, actions };
+    if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, error: answer.error, actions };
   }
 
   // A question: a tool that answers one, or any tool asked for its status, unless the tool
@@ -144,13 +144,15 @@ async function runTool(name, args, base, spoken) {
 }
 
 // Sends a voice command to the dev server at base: {ok, reply, say?, actions}.
-export async function askDev(text, base = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700', timeoutMs = 120000) {
+// The default timeout covers two model rounds (180 s each) and the slowest tool (90 s).
+export async function askDev(text, base = process.env.STRIDECAST_DEV ?? 'http://127.0.0.1:3700', timeoutMs = 480000) {
   const res = await fetch(`${base}/api/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-StrideCast-Control': '1' },
     body: JSON.stringify({ text }),
     signal: AbortSignal.timeout(timeoutMs),
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 

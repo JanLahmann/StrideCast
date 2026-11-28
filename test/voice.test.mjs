@@ -34,8 +34,9 @@ test('speech: commands are confirmed, sentences spoken as they are', () => {
   assert.equal(speech({ ok: true, reply: '✓ media: pause' }), 'Okay.');
   assert.equal(speech({ ok: true, reply: 'Du trittst 142 W.' }), 'Du trittst 142 W.');
   assert.equal(speech({ ok: true, reply: '✓ mail: trash', say: 'Gelöscht. Jetzt: o2, Online-Rechnung.' }), 'Gelöscht. Jetzt: o2, Online-Rechnung.');
-  assert.equal(speech({ ok: false, reply: '✗ tv: start: the extension is not connected' }), 'Das hat nicht geklappt. the extension is not connected');
-  assert.equal(speech({ ok: false, reply: '✗ mail: no mail is selected' }), 'Das hat nicht geklappt. no mail is selected');
+  assert.equal(speech({ ok: false, reply: '✗ tv: start: the extension is not connected', error: 'the extension is not connected' }), 'Das hat nicht geklappt. the extension is not connected');
+  assert.equal(speech({ ok: false, reply: 'Der StrideCast-Server läuft nicht.' }), 'Das hat nicht geklappt. Der StrideCast-Server läuft nicht.');
+  assert.equal(speech({ ok: true, reply: '?', actions: [] }), 'Das habe ich nicht verstanden.');
 });
 
 test('mail folders: exact name, else the only one ignoring case', () => {

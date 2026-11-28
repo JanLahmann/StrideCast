@@ -54,6 +54,7 @@ test('a failed tool stops and says why', async () => {
   assert.deepEqual(ran, ['tv']);
   assert.equal(answer.ok, false);
   assert.equal(answer.reply, '✗ tv: start: the extension is not connected');
+  assert.equal(answer.error, 'the extension is not connected');
 });
 
 test('an answer without tools is passed on, cleaned', async () => {
