@@ -65,6 +65,25 @@ async function run(tab, func, args = []) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Loads url in the tab and waits until the old page is gone (the tab starts loading), so the
+// page functions don't act on it when the tab already shows that address.
+async function navigate(tab, url) {
+  const started = new Promise((resolve) => {
+    const timer = setTimeout(done, 3000);
+    function done() {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve();
+    }
+    function listener(id, change) {
+      if (id === tab.id && change.status === 'loading') done();
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+  await chrome.tabs.update(tab.id, { url });
+  await started;
+}
+
 // Runs func in the tab until it stops answering {wait: what} (the page is still loading),
 // for up to timeoutMs. While the tab navigates, executeScript fails; that counts as waiting.
 async function runUntil(tab, func, args = [], timeoutMs = 10000) {
@@ -120,7 +139,7 @@ function pageMedia(action, value) {
 }
 
 // Runs in the YouTube page: opens the n-th video of the list on screen (search results, home).
-function pageYoutubeOpen(n, row, column) {
+function pageYoutubeOpen(n, row, column, titleSelector) {
   // One link per video card (thumbnail and title both link to it); YouTube changes its
   // markup often, so take any visible /watch link and group by card.
   const CARD = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model, ytd-playlist-video-renderer, ytd-playlist-panel-video-renderer';
@@ -151,9 +170,12 @@ function pageYoutubeOpen(n, row, column) {
     if (!link) return { error: `no video number ${n} on the page (found ${links.length})` };
   }
   const card = link.closest(CARD);
-  const title = (card.querySelector('#video-title, .yt-lockup-metadata-view-model__title, h3')?.textContent || link.getAttribute('title') || '').trim();
+  const opened = n || `row ${row ?? 1}, column ${column ?? 1}`;
+  // Titles of public videos only: an entry of Jan's own Watch Later or Liked list stays unnamed.
+  const own = /[?&]list=(WL|LL)(&|$)/.test(link.href);
+  const title = own ? undefined : (card.querySelector(titleSelector)?.textContent || link.getAttribute('title') || '').trim();
   link.click();
-  return { opened: n || `row ${row ?? 1}, column ${column ?? 1}`, title };
+  return { opened, title };
 }
 
 // Jan's playlists on YouTube, by the name the tools use.
@@ -180,7 +202,8 @@ function pagePlaylistStart(list, n, shuffle, shuffleLabel) {
   if (location.pathname !== '/playlist' || new URLSearchParams(location.search).get('list') !== list) return { wait: 'the playlist page' };
   if (shuffle && !n) {
     const label = new RegExp(shuffleLabel, 'i');
-    const button = [...document.querySelectorAll('button, a')].find((b) => b.offsetWidth && label.test(b.getAttribute('aria-label') ?? ''));
+    const button = [...document.querySelectorAll('button')]
+      .find((b) => b.offsetWidth && !b.closest('ytd-playlist-video-renderer, yt-lockup-view-model') && label.test(b.getAttribute('aria-label') ?? ''));
     if (button) {
       button.click();
       return { started: 'shuffle' };
@@ -217,7 +240,7 @@ function pagePanelShuffle(list, shuffleLabel) {
 // Runs in the YouTube page: the video id and title of every playlist row. The titles stay in
 // the extension, for matching; they never go into an answer.
 function pagePlaylistRows(rowSelector, titleSelector) {
-  return [...document.querySelectorAll(rowSelector)].map((row) => {
+  return [...document.querySelectorAll(rowSelector)].filter((row) => row.offsetWidth).map((row) => {
     const link = row.querySelector('a[href*="/watch"]');
     return {
       id: link && new URL(link.href).searchParams.get('v'),
@@ -235,7 +258,7 @@ async function pageRemove(id, afterEnd, rowSelector) {
   const findRow = () => {
     const rows = [...document.querySelectorAll(rowSelector)]
       .filter((row) => [...row.querySelectorAll('a[href*="/watch"]')].some((a) => new URL(a.href).searchParams.get('v') === id));
-    return rows.find((row) => row.offsetWidth) ?? rows[0];
+    return rows.find((row) => row.offsetWidth);
   };
   // The remove entry: "Aus Playlist entfernen", "Aus „Später ansehen" entfernen", "Remove from …".
   const REMOVE = /^(aus .+ entfernen|remove from .+)$/i;
@@ -264,9 +287,12 @@ async function pageRemove(id, afterEnd, rowSelector) {
   const videos = [...document.querySelectorAll('video')].filter((v) => v.offsetWidth && v.offsetHeight);
   const video = videos.sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0];
   if (!video) return { error: 'no video on this page' };
+  if (window.strideCastRemoveAfterEnd === id) return { removeAfterEnd: true }; // already waiting
+  window.strideCastRemoveAfterEnd = id;
   // YouTube keeps the same video element for the next video: once only, and only if this
   // video is the one that ended (Jan may have skipped ahead).
   video.addEventListener('ended', async () => {
+    window.strideCastRemoveAfterEnd = null;
     if (playing() !== id) return;
     // The playlist goes on by itself; press next only if it doesn't.
     for (let i = 0; i < 25 && playing() === id; i++) await sleep(200);
@@ -282,7 +308,7 @@ async function pageRemove(id, afterEnd, rowSelector) {
 // Runs in the YouTube page: the titles of the videos on the channel's videos tab at path,
 // once there are more than shown (the number seen before the last "load more").
 function pageChannelTitles(path, linkSelector, shown) {
-  if (location.pathname !== path) return { wait: 'the channel page' };
+  if (decodeURIComponent(location.pathname) !== decodeURIComponent(path)) return { wait: 'the channel page' };
   const titles = [...document.querySelectorAll(linkSelector)].filter((a) => a.offsetWidth).map((a) => (a.getAttribute('title') || a.textContent || '').trim());
   if (titles.length <= shown) return { wait: 'more of the channel\'s videos' };
   return { titles };
@@ -357,7 +383,7 @@ const commands = {
   },
   async youtube_open({ n, row, column }) {
     const { tab } = await showTab('youtube', { open: false });
-    const result = await run(tab, pageYoutubeOpen, [n ?? null, row ?? null, column ?? null]);
+    const result = await run(tab, pageYoutubeOpen, [n ?? null, row ?? null, column ?? null, ROW_TITLE]);
     if (result?.error) throw new Error(result.error);
     return result;
   },
@@ -365,7 +391,7 @@ const commands = {
     const id = PLAYLISTS[list];
     if (!id) throw new Error(`unknown playlist "${list}"; known: ${Object.keys(PLAYLISTS).join(', ')}`);
     const { tab } = await showTab('youtube');
-    await chrome.tabs.update(tab.id, { url: `https://www.youtube.com/playlist?list=${id}` });
+    await navigate(tab, `https://www.youtube.com/playlist?list=${id}`);
     const { started } = await runUntil(tab, pagePlaylistStart, [id, n ?? null, shuffle, SHUFFLE_LABEL]);
     if (shuffle && started !== 'shuffle') await runUntil(tab, pagePanelShuffle, [id, SHUFFLE_LABEL]);
     return { list, started, shuffle };
@@ -391,10 +417,12 @@ const commands = {
   },
   async youtube_channel({ title, n }) {
     const { tab } = await showTab('youtube', { open: false });
-    const owner = await run(tab, () => document.querySelector('ytd-watch-metadata #owner a[href^="/@"]')?.getAttribute('href') ?? null);
-    if (!owner || !/^\/@[^/?#]+$/.test(owner)) throw new Error('no channel found: is a video open in the YouTube tab?');
+    const owner = await run(tab, () => (location.pathname === '/watch'
+      ? document.querySelector('ytd-watch-metadata #owner a[href^="/@"], ytd-watch-metadata #owner a[href^="/channel/"]')?.getAttribute('href') ?? null
+      : null));
+    if (!owner || !/^\/(@[^/?#]+|channel\/[\w-]+)$/.test(owner)) throw new Error('no channel found: is a video open in the YouTube tab?');
     const path = `${owner}/videos`;
-    await chrome.tabs.update(tab.id, { url: `https://www.youtube.com${path}` });
+    await navigate(tab, `https://www.youtube.com${path}`);
     let { titles } = await runUntil(tab, pageChannelTitles, [path, CHANNEL_VIDEOS, 0]);
     if (!title && !n) return { channel: 'videos' };
     for (let round = 0; ; round++) {

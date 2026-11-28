@@ -53,6 +53,28 @@ test('distance skip: next at every crossed step, once, and off stops it', async 
   assert.equal(skips, 2);
 });
 
+test('distance skip: turned on without a distance, the first value sets the boundary', async () => {
+  let skips = 0;
+  const skip = createDistanceSkip(async () => { skips += 1; return { ok: true }; });
+  assert.equal(skip.set({ action: 'on' }, undefined).nextAt, null);
+  await skip.update(3.2); // the bridge connects: no skip for the distance already done
+  assert.equal(skips, 0);
+  assert.equal(skip.status().nextAt, 3.5);
+  await skip.update(3.5);
+  assert.equal(skips, 1);
+});
+
+test('distance skip: an answer after off does not land on the new state', async () => {
+  let answer;
+  const skip = createDistanceSkip(() => new Promise((r) => { answer = r; }));
+  skip.set({ action: 'on' }, 0);
+  const pending = skip.update(0.6);
+  skip.set({ action: 'off' });
+  answer({ ok: false, error: 'late' });
+  await pending;
+  assert.deepEqual(skip.status(), { on: false });
+});
+
 test('distance skip: waits for from, starts over after a reset, reports a failed next', async () => {
   const answers = [{ ok: false, error: 'the extension is not connected' }, { ok: true }];
   const skip = createDistanceSkip(async () => answers.shift());

@@ -153,7 +153,7 @@ export async function callTool(name, args, fetchImpl = fetch, base = BASE) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-StrideCast-Control': '1' },
     body: JSON.stringify({ command: name, args }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(90000), // longer than the relay waits for the slowest command (server/control.mjs)
   });
   return res.json();
 }

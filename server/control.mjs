@@ -12,6 +12,10 @@
 
 export const CONTROL_HEADER = 'x-stridecast-control';
 
+// Commands that wait for pages to load (and load more), with how long the relay waits for
+// their answer; every other command gets the default 10 s.
+export const SLOW_COMMANDS = { youtube_playlist: 30000, youtube_channel: 75000 };
+
 export function createControlRelay() {
   const queue = []; // commands no extension has taken yet
   const waitingPolls = []; // extension polls waiting for a command
@@ -141,7 +145,7 @@ export function handleControl(pathname, req, res, local = {}) {
     readJson(req).then(async ({ command, args }) => {
       if (typeof command !== 'string') return json(res, 400, { ok: false, error: 'no command' });
       const own = Object.hasOwn(local, command) ? local[command] : null;
-      json(res, 200, own ? await runLocal(own, args) : await relay.send(command, args));
+      json(res, 200, own ? await runLocal(own, args) : await relay.send(command, args, SLOW_COMMANDS[command]));
     }, () => res.writeHead(400).end());
   } else {
     res.writeHead(405).end();

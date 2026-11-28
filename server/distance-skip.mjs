@@ -20,11 +20,13 @@ export function createDistanceSkip(skip) {
 
   return {
     // action: on (step and from in km), off or status. distance: the current distance.
-    set({ action = 'status', step = 0.5, from = 0 } = {}, distance = 0) {
+    set({ action = 'status', step = 0.5, from = 0 } = {}, distance) {
       if (action === 'on') {
         if (!(step >= 0.01)) throw new Error('step must be at least 0.01 km');
         if (!(from >= 0)) throw new Error('from must be 0 km or more');
-        state = { on: true, step, from, nextAt: nextBoundary(Number(distance) || 0, step, from), skips: 0 };
+        // Without a distance yet (bridge not connected), the first value sets the boundary.
+        const nextAt = Number.isFinite(distance) ? nextBoundary(distance, step, from) : null;
+        state = { on: true, step, from, nextAt, skips: 0 };
       } else if (action === 'off') {
         state = { on: false };
       } else if (action !== 'status') {
@@ -38,13 +40,14 @@ export function createDistanceSkip(skip) {
       const dropped = lastDistance != null && distance < lastDistance - RESET_KM;
       lastDistance = distance;
       if (!state.on) return;
-      if (dropped) state.nextAt = nextBoundary(distance, state.step, state.from);
+      if (dropped || state.nextAt == null) state.nextAt = nextBoundary(distance, state.step, state.from);
       if (distance < state.nextAt) return;
       // Set the next boundary before waiting, so a slow answer can't skip twice.
-      state.nextAt = nextBoundary(distance, state.step, state.from);
-      state.skips += 1;
+      const skipping = state; // set() may replace the state while the answer is on its way
+      skipping.nextAt = nextBoundary(distance, skipping.step, skipping.from);
+      skipping.skips += 1;
       const answer = await skip();
-      state.error = answer?.ok ? undefined : answer?.error ?? 'next failed';
+      skipping.error = answer?.ok ? undefined : answer?.error ?? 'next failed';
     },
     status,
   };

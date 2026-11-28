@@ -26,7 +26,8 @@ const LMSTUDIO = (process.env.LMSTUDIO_URL ?? 'http://127.0.0.1:1234').replace(/
 const MODEL = process.env.STRIDECAST_MODEL ?? 'gemma';
 const TOKEN_FILE = join(homedir(), '.config', 'lmstudio', 'token');
 
-// Tools whose result is the answer to a question; everything else is a command.
+// Tools whose result is the answer to a question (as is any tool's status); everything else
+// is a command.
 const ANSWER_TOOLS = new Set(['live', 'list_tabs']);
 
 export const SYSTEM = [
@@ -105,7 +106,8 @@ export async function ask(text, { chatImpl = chat, runTool } = {}) {
     if (!answer.ok) return { ok: false, reply: `${done(actions.at(-1))}: ${answer.error}`, actions };
   }
 
-  if (!actions.some((a) => ANSWER_TOOLS.has(a.tool))) {
+  // A question: a tool that answers one, or any tool asked for its status.
+  if (!actions.some((a) => ANSWER_TOOLS.has(a.tool) || a.args?.action === 'status')) {
     return { ok: true, reply: actions.map(done).join(' · '), actions };
   }
   const second = await chatImpl({ messages, tools: chatTools });
