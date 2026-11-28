@@ -180,6 +180,7 @@ func finishUtterance() {
 // (AirPods: Bluetooth drops, the case, the switch to the headset profile).
 var engine: AVAudioEngine?
 var engineDevice: AudioDeviceID?
+var micName = ""
 var waiting = false
 var restartPending = false
 
@@ -221,7 +222,7 @@ func startAudio() {
   let format = next.inputNode.outputFormat(forBus: 0)
   guard format.sampleRate > 0 else { emit("error", "the microphone \(name) delivers no audio yet, trying again"); return scheduleRestart(after: 3) }
   next.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-    if debug { meter(buffer) }
+    meter(buffer)
     lock.withLock { request?.append(buffer) }
   }
   next.prepare()
@@ -232,6 +233,8 @@ func startAudio() {
   }
   engine = next
   engineDevice = id
+  micName = name
+  lock.withLock { lastSound = Date() }
   waiting = false
   // The engine stops by itself when the device's configuration changes.
   NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: next, queue: .main) { _ in
@@ -258,6 +261,7 @@ func watchDevices() {
 let debug = ProcessInfo.processInfo.environment["STRIDECAST_LISTEN_DEBUG"] == "1"
 var buffers = 0
 var peakRms: Float = 0
+var lastSound = Date() // the last buffer that was not pure digital silence
 func meter(_ buffer: AVAudioPCMBuffer) {
   guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
   var sum: Float = 0
@@ -266,6 +270,7 @@ func meter(_ buffer: AVAudioPCMBuffer) {
   lock.withLock {
     buffers += 1
     peakRms = max(peakRms, rms)
+    if rms > 0 { lastSound = Date() }
   }
 }
 
@@ -282,6 +287,18 @@ func run() {
   }
   watchDevices()
   startAudio()
+
+  // A microphone that stopped delivering (no buffers, or only zeros: e.g. AirPods after the
+  // switch to the headset profile) gets a new audio engine. A real microphone is never
+  // exactly silent.
+  Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+    let silentFor = lock.withLock { Date().timeIntervalSince(lastSound) }
+    if engine != nil, silentFor > 5 {
+      emit("error", "no sound from the microphone \(micName) for 5 s, restarting it")
+      lock.withLock { lastSound = Date() }
+      scheduleRestart(after: 0)
+    }
+  }
 
   // A pause in speech ends the utterance.
   Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
