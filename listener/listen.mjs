@@ -5,6 +5,7 @@
 // and speaks the answer with `say`. While it speaks, it doesn't listen.
 //
 //   npm run listen -- [--mic AirPods|"Jabra"|default] [--wake Stride] [--locale de-DE] [--voice Anna]
+//   npm run listen -- --claude-tty ttys030 [--claude-terminal claude] [--claude-dry-run]
 //   npm run listen -- --list-mics
 //   npm run listen:stop
 //
@@ -22,6 +23,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { askDev } from '../server/assistant.mjs';
+import { claudeText, sendToClaude } from './claude.mjs';
 import { WAKE_ALIASES, speech, wakeCommand, wakeWords } from './wake.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -40,6 +42,11 @@ const { values: options, positionals } = parseArgs({
     locale: { type: 'string', default: process.env.STRIDECAST_LOCALE ?? 'de-DE' },
     voice: { type: 'string', default: process.env.STRIDECAST_VOICE_NAME ?? 'Anna' },
     'list-mics': { type: 'boolean' },
+    // The Claude Code session for "Stride, Claude: …" (claude.mjs).
+    'claude-tty': { type: 'string', default: process.env.STRIDECAST_CLAUDE_TTY },
+    'claude-window': { type: 'string', default: process.env.STRIDECAST_CLAUDE_WINDOW },
+    'claude-terminal': { type: 'string', default: process.env.STRIDECAST_CLAUDE_TERMINAL ?? 'claude' },
+    'claude-dry-run': { type: 'boolean' },
   },
 });
 
@@ -83,6 +90,7 @@ const args = ['--locale', options.locale, ...(options.mic && options.mic !== 'de
 const recognizer = spawn(BINARY, args, { stdio: ['pipe', 'pipe', 'inherit'] });
 writeFileSync(PID_FILE, String(process.pid));
 
+const claude = { tty: options['claude-tty'], window: options['claude-window'], terminal: options['claude-terminal'], dry: options['claude-dry-run'] };
 let armedUntil = 0; // a bare wake word: the next utterance is the command
 let busy = false;
 
@@ -106,6 +114,16 @@ async function ask(text) {
   }
 }
 
+// "Claude: …": typed into Jan's Claude Code session as his own prompt (claude.mjs).
+async function toClaude(prompt) {
+  try {
+    const { dry } = await sendToClaude(prompt, claude);
+    return dry ? 'Probelauf: Claude gefunden, nichts geschickt.' : 'An Claude geschickt.';
+  } catch (error) {
+    return `Claude nicht erreicht. ${error.message}`;
+  }
+}
+
 async function heard(text) {
   const found = wakeCommand(text, words);
   const armed = Date.now() < armedUntil;
@@ -119,8 +137,8 @@ async function heard(text) {
   }
   busy = true;
   console.log(`> ${command}`);
-  const answer = await ask(command);
-  const sentence = speech(answer);
+  const prompt = claudeText(command);
+  const sentence = prompt === null ? speech(await ask(command)) : await toClaude(prompt);
   console.log(`< ${sentence}`);
   await say(sentence);
   busy = false;

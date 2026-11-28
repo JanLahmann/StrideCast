@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { claudeText, sendToClaude } from '../listener/claude.mjs';
 import { speech, wakeCommand, wakeWords } from '../listener/wake.mjs';
 import { mail, mailSpeech, matchFolder } from '../server/mail.mjs';
 import { SYSTEM, ask } from '../server/assistant.mjs';
@@ -123,4 +124,49 @@ test('assistant: spoken phrases map to the mail and audio tools', async () => {
   assert.deepEqual(ran, [['mail', { action: 'move', folder: 'Old' }], ['audio_output', { device: 'AirPods' }]]);
   assert.equal(answer.reply, '✓ mail: move, Old · ✓ audio_output: AirPods');
   assert.equal(speech(answer), 'Nach Old verschoben. Jetzt: Anna, Hallo.');
+});
+
+test('claude: "Claude: …" and near misses carry a prompt; other commands none', () => {
+  assert.equal(claudeText('Claude: mach die Tests grün'), 'mach die Tests grün');
+  assert.equal(claudeText('Klaus, schau dir PR 30 an'), 'schau dir PR 30 an');
+  assert.equal(claudeText('claud fix the build'), 'fix the build');
+  assert.equal(claudeText('Claude'), '');
+  assert.equal(claudeText('lösch die Mail'), null);
+  assert.equal(claudeText('Musik auf die AirPods'), null);
+});
+
+// A fake for ps, lsof and osascript.
+function fakeExec(answers) {
+  const calls = [];
+  return { calls, exec: async (file, args) => { calls.push([file, args]); return answers[file]; } };
+}
+
+test('claude: the session is the claude process on the terminal, its folder the window', async () => {
+  const { calls, exec } = fakeExec({ ps: '  501 /bin/zsh\n  612 claude\n  700 /opt/homebrew/bin/uv\n', lsof: 'p612\nfcwd\nn/Users/majl/GitHub/StrideCast\n', osascript: 'ok\n' });
+  assert.deepEqual(await sendToClaude('mach weiter', { tty: '/dev/ttys030' }, exec), { folder: 'StrideCast', terminal: 'claude', dry: false });
+  assert.deepEqual(calls[0], ['ps', ['-t', 'ttys030', '-o', 'pid=,comm=']]);
+  assert.deepEqual(calls[1][1].slice(0, 3), ['-a', '-p', '612']);
+  assert.deepEqual(calls[2][1].slice(1), ['mach weiter', 'StrideCast', 'claude']);
+});
+
+test('claude: dry run, explicit window, and the errors', async () => {
+  const dry = fakeExec({ osascript: 'ok' });
+  await sendToClaude('x', { window: 'StrideCast', dry: true }, dry.exec);
+  assert.deepEqual(dry.calls[0][1].slice(1), ['x', 'StrideCast', 'claude', 'dry']);
+  await assert.rejects(sendToClaude('', { window: 'StrideCast' }, dry.exec), /no text/);
+  await assert.rejects(sendToClaude('x', {}, dry.exec), /no Claude session set/);
+  await assert.rejects(sendToClaude('x', { tty: 'ttys030 x' }, dry.exec), /not a terminal/);
+  await assert.rejects(sendToClaude('x', { tty: 'ttys030' }, fakeExec({ ps: '501 /bin/zsh\n' }).exec), /no claude running/);
+  await assert.rejects(sendToClaude('x', { window: 'W' }, fakeExec({ osascript: 'error: 0 VS Code windows for W' }).exec), /0 VS Code windows/);
+});
+
+test('claude: only the listener can type into the terminal (no server or extension route)', async () => {
+  const { readFile, readdir } = await import('node:fs/promises');
+  for (const dir of ['server', 'extension', 'mcp']) {
+    for (const file of await readdir(new URL(`../${dir}/`, import.meta.url), { recursive: true })) {
+      if (!/\.m?js$/.test(file)) continue;
+      const source = await readFile(new URL(`../${dir}/${file}`, import.meta.url), 'utf8');
+      assert.doesNotMatch(source, /claude\.(mjs|applescript)|sendToClaude/, `${dir}/${file}`);
+    }
+  }
 });
