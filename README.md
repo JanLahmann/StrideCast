@@ -133,7 +133,7 @@ npm run listen:stop                       # end it from another terminal
   - Only the listener can do this: no HTTP endpoint, MCP tool or extension command types into the terminal. What the microphone hears counts, though: a video in the room that says "Stride, Claude …" would be typed too, so keep the TV's sound away from the microphone (AirPods) and the window's Claude session in a mode that asks before risky actions.
   - It needs Accessibility for the app that runs `npm run listen` (keys through System Events) and Automation (System Events, VS Code).
 - It never starts by itself (no login item).
-- macOS asks once each: microphone and speech recognition for the app that runs `npm run listen` (Terminal, or the app whose terminal it is); for the mail commands, the app that runs the dev server needs Automation (Mail, System Events) and Accessibility (the arrow keys go through System Events).
+- macOS asks once each: microphone and speech recognition for `stridecast-listen` itself (it starts itself as its own process for macOS's privacy settings, so the terminal app needs no speech-recognition permission; a rebuild after a change to `listen.swift` asks again); for the mail commands, the app that runs the dev server needs Automation (Mail, System Events) and Accessibility (the arrow keys go through System Events).
 
 ## Quick start (QZ, until the bridge is in this repo)
 

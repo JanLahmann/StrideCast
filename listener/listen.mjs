@@ -82,6 +82,8 @@ function build() {
     console.error('swiftc failed (are the Xcode command line tools installed? xcode-select --install)');
     process.exit(1);
   }
+  // A stable identity for macOS's privacy settings (microphone, speech recognition).
+  spawnSync('codesign', ['--force', '-s', '-', '-i', 'org.stridecast.listen', BINARY], { stdio: 'inherit' });
 }
 
 if (positionals[0] === 'stop') {

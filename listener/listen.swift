@@ -20,6 +20,32 @@ import Speech
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
+// macOS asks for the microphone and speech recognition on behalf of the "responsible"
+// process: the terminal app (VS Code, Terminal), whose Info.plist has no speech
+// recognition text, so the request kills this tool (SIGABRT). So it starts itself again
+// as its own responsible process (the same as LaunchServices does for apps), which uses
+// the Info.plist embedded in this binary, and passes on stdin, stdout and its exit code.
+@_silgen_name("responsibility_spawnattrs_setdisclaim")
+func responsibilitySpawnattrsSetdisclaim(_ attrs: UnsafeMutablePointer<posix_spawnattr_t?>, _ disclaim: Int32) -> Int32
+
+var child: pid_t = 0
+if ProcessInfo.processInfo.environment["STRIDECAST_LISTEN_CHILD"] == nil, !CommandLine.arguments.contains("--list-mics") {
+  var attrs: posix_spawnattr_t?
+  posix_spawnattr_init(&attrs)
+  _ = responsibilitySpawnattrsSetdisclaim(&attrs, 1)
+  let env = ProcessInfo.processInfo.environment.map { "\($0.key)=\($0.value)" } + ["STRIDECAST_LISTEN_CHILD=1"]
+  let argv = CommandLine.arguments.map { strdup($0) } + [nil]
+  let envp = env.map { strdup($0) } + [nil]
+  let path = Bundle.main.executablePath ?? CommandLine.arguments[0]
+  guard posix_spawn(&child, path, nil, &attrs, argv, envp) == 0 else { fail("cannot start the listener") }
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig) { received in kill(child, received) }
+  }
+  var status: Int32 = 0
+  while waitpid(child, &status, 0) == -1, errno == EINTR {}
+  exit((status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f))
+}
+
 func emit(_ key: String, _ value: String) {
   if let data = try? JSONSerialization.data(withJSONObject: [key: value]), let line = String(data: data, encoding: .utf8) {
     print(line)
