@@ -80,6 +80,7 @@ function pageMedia(action, value) {
     case 'volume': video.volume = Math.max(0, Math.min(1, (value ?? 50) / 100)); video.muted = false; break;
     case 'mute': video.muted = true; break;
     case 'unmute': video.muted = false; break;
+    case 'status': break; // only report position and duration
     case 'next': if (!ytClick('.ytp-next-button')) return { error: 'no next button on this page' }; break;
     default: return { error: `unknown action "${action}"` };
   }
@@ -93,14 +94,40 @@ function pageMedia(action, value) {
 }
 
 // Runs in the YouTube page: opens the n-th video of the list on screen (search results, home).
-function pageYoutubeOpen(n) {
-  const links = [...document.querySelectorAll('a#video-title, a#video-title-link, a.yt-lockup-metadata-view-model__title')]
-    .filter((a) => a.offsetWidth && a.href.includes('/watch'));
-  const link = links[(n || 1) - 1];
-  if (!link) return { error: `no video number ${n} on the page (found ${links.length})` };
-  const title = (link.getAttribute('title') || link.textContent || '').trim();
+function pageYoutubeOpen(n, row, column) {
+  // One link per video card (thumbnail and title both link to it); YouTube changes its
+  // markup often, so take any visible /watch link and group by card.
+  const CARD = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model';
+  const seen = new Set();
+  const links = [...document.querySelectorAll('a[href*="/watch?v="]')].filter((a) => {
+    const card = a.closest(CARD);
+    if (!a.offsetWidth || !card || seen.has(card)) return false;
+    seen.add(card);
+    return true;
+  });
+  let link;
+  if (row != null || column != null) {
+    // By position on the screen, as Jan sees it: rows and columns of the videos in view.
+    const cards = links.map((a) => ({ a, r: a.closest(CARD).getBoundingClientRect() }))
+      .filter(({ r }) => r.width && r.top < innerHeight - 60 && r.bottom > 60);
+    const rows = [];
+    for (const card of cards.sort((x, y) => x.r.top - y.r.top || x.r.left - y.r.left)) {
+      const same = rows.find((cells) => Math.abs(cells[0].r.top - card.r.top) < 40);
+      if (same) same.push(card); else rows.push([card]);
+    }
+    // 1-based, negative from the end (-1 = last), or "middle".
+    const pick = (list, i) => (i === 'middle' ? list[Math.floor((list.length - 1) / 2)] : list.at(i == null ? 0 : i > 0 ? i - 1 : i));
+    const cells = pick(rows, row);
+    link = cells && pick(cells.sort((x, y) => x.r.left - y.r.left), column)?.a;
+    if (!link) return { error: `no video at row ${row ?? 1}, column ${column ?? 1} (${rows.length} rows in view, ${rows.map((c) => c.length).join("/")} columns; ${links.length} videos, window ${innerHeight}px, ${location.pathname})` };
+  } else {
+    link = links[(n || 1) - 1];
+    if (!link) return { error: `no video number ${n} on the page (found ${links.length})` };
+  }
+  const card = link.closest(CARD);
+  const title = (card.querySelector('#video-title, .yt-lockup-metadata-view-model__title, h3')?.textContent || link.getAttribute('title') || '').trim();
   link.click();
-  return { opened: n || 1, title };
+  return { opened: n || `row ${row ?? 1}, column ${column ?? 1}`, title };
 }
 
 // Runs in /tv: presses one of its buttons.
@@ -143,9 +170,9 @@ const commands = {
     await chrome.tabs.update(tab.id, { url: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}` });
     return { searched: query };
   },
-  async youtube_open({ n }) {
+  async youtube_open({ n, row, column }) {
     const { tab } = await showTab('youtube', { open: false });
-    const result = await run(tab, pageYoutubeOpen, [n ?? 1]);
+    const result = await run(tab, pageYoutubeOpen, [n ?? null, row ?? null, column ?? null]);
     if (result?.error) throw new Error(result.error);
     return result;
   },

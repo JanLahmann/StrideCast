@@ -28,11 +28,11 @@ export const tools = [
   },
   {
     name: 'media',
-    description: 'Control the video in the front tab, or in the named tab: play, pause, toggle, forward/back (value = seconds, default 10), restart, volume (value = 0-100), mute, unmute, next (next YouTube video), fullscreen (toggles the Chrome window full screen).',
+    description: 'Control the video in the front tab, or in the named tab: play, pause, toggle, forward/back (value = seconds, default 10), restart, volume (value = 0-100), mute, unmute, next (next YouTube video), status (position and duration only), fullscreen (toggles the Chrome window full screen).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['play', 'pause', 'toggle', 'forward', 'back', 'restart', 'volume', 'mute', 'unmute', 'next', 'fullscreen'] },
+        action: { type: 'string', enum: ['play', 'pause', 'toggle', 'forward', 'back', 'restart', 'volume', 'mute', 'unmute', 'next', 'status', 'fullscreen'] },
         value: { type: 'number' },
         tab: { type: 'string', enum: TABS },
       },
@@ -46,8 +46,15 @@ export const tools = [
   },
   {
     name: 'youtube_open',
-    description: 'Open the n-th video of the list on the YouTube page (search results or home), counting from 1.',
-    inputSchema: { type: 'object', properties: { n: { type: 'integer', minimum: 1 } } },
+    description: 'Open a video on the YouTube page (search results or home): the n-th in the list, counting from 1, or the one at a position on the screen as Jan sees it: row and column of the videos in view, counting from 1, -1 for the last, or "middle".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        n: { type: 'integer', minimum: 1 },
+        row: { oneOf: [{ type: 'integer' }, { type: 'string', enum: ['middle'] }] },
+        column: { oneOf: [{ type: 'integer' }, { type: 'string', enum: ['middle'] }] },
+      },
+    },
   },
   {
     name: 'tv',

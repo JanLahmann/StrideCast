@@ -64,8 +64,8 @@ const HTML = `
     <i class="dot" data-status-dot></i>
     <span class="m power"><b data-k="power">–</b><small>W</small></span>
     <span class="m cad"><b data-k="rpm">–</b><small>rpm</small></span>
-    <span class="m hr"><b data-k="hr">–</b><small>bpm</small></span>
     <span class="m speed"><b data-k="speed">–</b><small>km/h</small></span>
+    <span class="m speed"><b data-k="distance">–</b><small>km</small></span>
     <span class="m speed"><b data-k="elapsed">–</b></span>
     <button data-act="panel" title="Larger panel (Alt+S)">⤢</button>
     <button data-act="hidden" title="Hide (Alt+S)">×</button>
